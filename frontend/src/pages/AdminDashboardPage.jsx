@@ -1,0 +1,1976 @@
+import React, { useState, useEffect } from 'react';
+import { useApp } from '../context/AppContext';
+import { contactService } from '../services';
+import {
+  LayoutDashboard,
+  ShoppingBag,
+  BookOpen,
+  Tag,
+  Users,
+  UserCheck,
+  Truck,
+  RotateCcw,
+  FileText,
+  Settings,
+  Search,
+  Download,
+  Calendar,
+  Bell,
+  TrendingUp,
+  TrendingDown,
+  ArrowUpRight,
+  Plus,
+  X,
+  Trash2,
+  Edit2,
+  FolderPlus,
+  CheckCircle2,
+  Shield,
+  ShieldCheck,
+  Lock,
+  Key,
+  Smartphone,
+  History,
+  User,
+  Mail,
+  Phone,
+  MapPin,
+  Check,
+  MessageSquare,
+  Clock,
+  Filter
+} from 'lucide-react';
+
+import { useNavigate, useParams } from 'react-router-dom';
+
+export default function AdminDashboardPage() {
+  const { user, logout, showToast } = useApp();
+  const navigate = useNavigate();
+  const { tab } = useParams();
+  const activeTab = tab || 'dashboard';
+  const [searchQuery, setSearchQuery] = useState('');
+  const [inquiryFilter, setInquiryFilter] = useState('ALL');
+
+  // Real Database States
+  const [adminMetrics, setAdminMetrics] = useState({
+    totalRevenue: 0,
+    totalOrders: 0,
+    activeListings: 0,
+    totalUsers: 0,
+    totalCategories: 0,
+    totalInquiries: 0,
+    pendingInquiries: 0,
+    fulfillmentRate: '100%'
+  });
+  const [ordersList, setOrdersList] = useState([]);
+  const [usersList, setUsersList] = useState([]);
+  const [resellersList, setResellersList] = useState([]);
+  const [deliveriesList, setDeliveriesList] = useState([]);
+  const [returnsList, setReturnsList] = useState([]);
+  const [reportsData, setReportsData] = useState({ categoryStats: [], conditionStats: [] });
+  const [categoriesList, setCategoriesList] = useState([]);
+  const [categoryTree, setCategoryTree] = useState([]);
+  const [booksList, setBooksList] = useState([]);
+  const [contactMessages, setContactMessages] = useState([]);
+
+  // Loading States
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Modals State
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState(null);
+  const [categoryFormData, setCategoryFormData] = useState({ name: '', description: '', slug: '' });
+
+  const [isFilterGroupModalOpen, setIsFilterGroupModalOpen] = useState(false);
+  const [editingFilterGroup, setEditingFilterGroup] = useState(null);
+  const [filterGroupFormData, setFilterGroupFormData] = useState({ category_id: '', name: '', is_required: false });
+
+  const [isFilterOptionModalOpen, setIsFilterOptionModalOpen] = useState(false);
+  const [editingFilterOption, setEditingFilterOption] = useState(null);
+  const [filterOptionFormData, setFilterOptionFormData] = useState({ filter_group_id: '', name: '', slug: '' });
+
+  const [isBookModalOpen, setIsBookModalOpen] = useState(false);
+  const [editingBook, setEditingBook] = useState(null);
+  const [bookFormData, setBookFormData] = useState({
+    title: '',
+    author_or_publisher: '',
+    category_id: '',
+    condition: 'LIKE NEW',
+    original_price: '',
+    expected_price: '',
+    image_front_url: '',
+    status: 'ACTIVE',
+    filter_option_ids: []
+  });
+
+  // Load All Real Database Data from Backend APIs
+  const loadData = async () => {
+    try {
+      setIsLoading(true);
+
+      const [
+        metricsRes,
+        ordersRes,
+        usersRes,
+        resellersRes,
+        deliveriesRes,
+        returnsRes,
+        reportsRes,
+        treeRes,
+        booksRes,
+        inquiriesRes
+      ] = await Promise.allSettled([
+        fetch('http://localhost:5000/api/admin/metrics').then(r => r.json()),
+        fetch('http://localhost:5000/api/admin/orders').then(r => r.json()),
+        fetch('http://localhost:5000/api/admin/users').then(r => r.json()),
+        fetch('http://localhost:5000/api/admin/resellers').then(r => r.json()),
+        fetch('http://localhost:5000/api/admin/deliveries').then(r => r.json()),
+        fetch('http://localhost:5000/api/admin/returns').then(r => r.json()),
+        fetch('http://localhost:5000/api/admin/reports').then(r => r.json()),
+        fetch('http://localhost:5000/api/categories/tree').then(r => r.json()),
+        fetch('http://localhost:5000/api/books').then(r => r.json()),
+        contactService.getMessages()
+      ]);
+
+      if (metricsRes.status === 'fulfilled' && metricsRes.value?.data) {
+        setAdminMetrics(metricsRes.value.data);
+      }
+      if (ordersRes.status === 'fulfilled' && ordersRes.value?.data) {
+        setOrdersList(ordersRes.value.data);
+      }
+      if (usersRes.status === 'fulfilled' && usersRes.value?.data) {
+        setUsersList(usersRes.value.data);
+      }
+      if (resellersRes.status === 'fulfilled' && resellersRes.value?.data) {
+        setResellersList(resellersRes.value.data);
+      }
+      if (deliveriesRes.status === 'fulfilled' && deliveriesRes.value?.data) {
+        setDeliveriesList(deliveriesRes.value.data);
+      }
+      if (returnsRes.status === 'fulfilled' && returnsRes.value?.data) {
+        setReturnsList(returnsRes.value.data);
+      }
+      if (reportsRes.status === 'fulfilled' && reportsRes.value?.data) {
+        setReportsData(reportsRes.value.data);
+      }
+      if (treeRes.status === 'fulfilled' && treeRes.value?.data) {
+        setCategoryTree(treeRes.value.data);
+        setCategoriesList(treeRes.value.data);
+      }
+      if (booksRes.status === 'fulfilled') {
+        const bData = booksRes.value;
+        const list = Array.isArray(bData) ? bData : (bData?.data || []);
+        setBooksList(list);
+      }
+      if (inquiriesRes.status === 'fulfilled' && inquiriesRes.value?.data) {
+        setContactMessages(inquiriesRes.value.data);
+      }
+    } catch (err) {
+      console.warn('Failed to load full admin data:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  // Notifications State Management
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [adminNotifications, setAdminNotifications] = useState([
+    {
+      id: 'n1',
+      title: 'Database Synchronized',
+      message: 'MongoDB collections connected with live inventory and orders.',
+      time: 'Live',
+      type: 'system',
+      unread: true
+    }
+  ]);
+
+  const unreadNotifsCount = adminNotifications.filter(n => n.unread).length;
+
+  const handleMarkAllNotifsRead = () => {
+    setAdminNotifications(prev => prev.map(n => ({ ...n, unread: false })));
+    showToast('All notifications marked as read', 'teal');
+  };
+
+  // Admin Profile State
+  const [adminProfile, setAdminProfile] = useState({
+    firstName: user?.firstName || 'Admin',
+    lastName: user?.lastName || 'Console',
+    email: user?.email || 'admin@findbooks.com',
+    phone: user?.phone || '+91 98200 11223',
+    role: (user?.role || 'admin').toUpperCase(),
+    department: 'Marketplace Operations & Security',
+    location: 'Cyber Hub, Gurugram, India',
+    joinedDate: user?.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'Active',
+    avatarInitials: (user?.firstName?.[0] || 'A') + (user?.lastName?.[0] || 'D')
+  });
+
+  // Action Handlers
+  const handleUpdateOrderStatus = async (orderId, newStatus) => {
+    try {
+      const res = await fetch(`http://localhost:5000/api/admin/orders/${orderId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus })
+      });
+      if (!res.ok) throw new Error();
+      setOrdersList(prev => prev.map(o => o._id === orderId ? { ...o, order_status: newStatus } : o));
+      showToast(`Order status updated to <strong>${newStatus}</strong>`, 'teal');
+    } catch (err) {
+      showToast('Failed to update order status', 'orange');
+    }
+  };
+
+  const handleToggleUserStatus = async (userId) => {
+    try {
+      const res = await fetch(`http://localhost:5000/api/admin/users/${userId}/toggle-status`, {
+        method: 'PUT'
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error();
+      setUsersList(prev => prev.map(u => u._id === userId ? { ...u, status: data.data.status } : u));
+      showToast(`User status changed to <strong>${data.data.status}</strong>`, 'teal');
+    } catch (err) {
+      showToast('Failed to toggle user status', 'orange');
+    }
+  };
+
+  const handleUpdateInquiryStatus = async (id, newStatus) => {
+    try {
+      await contactService.updateStatus(id, newStatus);
+      setContactMessages(prev => prev.map(m => m._id === id ? { ...m, status: newStatus } : m));
+      showToast(`Inquiry marked as <strong>${newStatus}</strong>`, newStatus === 'RESOLVED' ? 'teal' : 'orange');
+    } catch (err) {
+      showToast('Failed to update status', 'orange');
+    }
+  };
+
+  const handleReleasePayout = (reseller) => {
+    showToast(`Payout of ₹${reseller.totalEarnings || 0} initiated for <strong>${reseller.firstName}</strong>`, 'teal');
+  };
+
+  const handleProcessRefund = async (retOrder) => {
+    await handleUpdateOrderStatus(retOrder._id, 'RETURNED');
+    showToast(`Refund processed for <strong>${retOrder.order_number}</strong>`, 'teal');
+  };
+
+  // ==========================================
+  // CATEGORY HANDLERS
+  // ==========================================
+  const handleOpenCreateCategory = () => {
+    setEditingCategory(null);
+    setCategoryFormData({ name: '', description: '', slug: '' });
+    setIsCategoryModalOpen(true);
+  };
+
+  const handleOpenEditCategory = (cat) => {
+    setEditingCategory(cat);
+    setCategoryFormData({ name: cat.name, description: cat.description || '', slug: cat.slug || '' });
+    setIsCategoryModalOpen(true);
+  };
+
+  const handleSaveCategory = async (e) => {
+    e.preventDefault();
+    if (!categoryFormData.name.trim()) {
+      showToast('Please enter category name', 'orange');
+      return;
+    }
+
+    try {
+      const url = editingCategory
+        ? `http://localhost:5000/api/categories/${editingCategory._id || editingCategory.id}`
+        : 'http://localhost:5000/api/categories';
+      const method = editingCategory ? 'PUT' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(categoryFormData)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Error');
+
+      showToast(`Category <strong>${categoryFormData.name}</strong> ${editingCategory ? 'updated' : 'created'}!`, 'teal');
+      await loadData();
+    } catch (err) {
+      showToast('Failed to save category', 'orange');
+    }
+
+    setIsCategoryModalOpen(false);
+  };
+
+  const handleDeleteCategory = async (cat) => {
+    if (!window.confirm(`Delete "${cat.name}" and all its filter groups & options?`)) return;
+    try {
+      await fetch(`http://localhost:5000/api/categories/${cat._id || cat.id}`, { method: 'DELETE' });
+      showToast(`Category <strong>${cat.name}</strong> removed`, 'orange');
+      await loadData();
+    } catch (err) {
+      showToast('Failed to delete category', 'orange');
+    }
+  };
+
+  // ==========================================
+  // FILTER GROUP HANDLERS
+  // ==========================================
+  const handleOpenCreateFilterGroup = (categoryId) => {
+    setEditingFilterGroup(null);
+    setFilterGroupFormData({ category_id: categoryId, name: '', is_required: false });
+    setIsFilterGroupModalOpen(true);
+  };
+
+  const handleOpenEditFilterGroup = (group) => {
+    setEditingFilterGroup(group);
+    setFilterGroupFormData({
+      category_id: group.category_id?._id || group.category_id || '',
+      name: group.name,
+      is_required: Boolean(group.is_required)
+    });
+    setIsFilterGroupModalOpen(true);
+  };
+
+  const handleSaveFilterGroup = async (e) => {
+    e.preventDefault();
+    if (!filterGroupFormData.name.trim()) {
+      showToast('Please enter filter group name', 'orange');
+      return;
+    }
+
+    try {
+      const url = editingFilterGroup
+        ? `http://localhost:5000/api/categories/filter-groups/${editingFilterGroup._id || editingFilterGroup.id}`
+        : 'http://localhost:5000/api/categories/filter-groups';
+      const method = editingFilterGroup ? 'PUT' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(filterGroupFormData)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Error');
+
+      showToast(`Filter Group <strong>${filterGroupFormData.name}</strong> ${editingFilterGroup ? 'updated' : 'created'}!`, 'teal');
+      await loadData();
+    } catch (err) {
+      showToast('Failed to save filter group', 'orange');
+    }
+
+    setIsFilterGroupModalOpen(false);
+  };
+
+  const handleDeleteFilterGroup = async (group) => {
+    if (!window.confirm(`Delete filter group "${group.name}" and all its options?`)) return;
+    try {
+      await fetch(`http://localhost:5000/api/categories/filter-groups/${group._id || group.id}`, { method: 'DELETE' });
+      showToast(`Filter Group <strong>${group.name}</strong> removed`, 'orange');
+      await loadData();
+    } catch (err) {
+      showToast('Failed to delete filter group', 'orange');
+    }
+  };
+
+  // ==========================================
+  // FILTER OPTION HANDLERS
+  // ==========================================
+  const handleOpenCreateFilterOption = (filterGroupId) => {
+    setEditingFilterOption(null);
+    setFilterOptionFormData({ filter_group_id: filterGroupId, name: '', slug: '' });
+    setIsFilterOptionModalOpen(true);
+  };
+
+  const handleOpenEditFilterOption = (option) => {
+    setEditingFilterOption(option);
+    setFilterOptionFormData({
+      filter_group_id: option.filter_group_id?._id || option.filter_group_id || '',
+      name: option.name,
+      slug: option.slug || ''
+    });
+    setIsFilterOptionModalOpen(true);
+  };
+
+  const handleSaveFilterOption = async (e) => {
+    e.preventDefault();
+    if (!filterOptionFormData.name.trim()) {
+      showToast('Please enter option name', 'orange');
+      return;
+    }
+
+    try {
+      const url = editingFilterOption
+        ? `http://localhost:5000/api/categories/filter-options/${editingFilterOption._id || editingFilterOption.id}`
+        : 'http://localhost:5000/api/categories/filter-options';
+      const method = editingFilterOption ? 'PUT' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(filterOptionFormData)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Error');
+
+      showToast(`Filter Option <strong>${filterOptionFormData.name}</strong> ${editingFilterOption ? 'updated' : 'created'}!`, 'teal');
+      await loadData();
+    } catch (err) {
+      showToast('Failed to save filter option', 'orange');
+    }
+
+    setIsFilterOptionModalOpen(false);
+  };
+
+  const handleDeleteFilterOption = async (option) => {
+    try {
+      await fetch(`http://localhost:5000/api/categories/filter-options/${option._id || option.id}`, { method: 'DELETE' });
+      showToast(`Filter Option <strong>${option.name}</strong> deleted`, 'orange');
+      await loadData();
+    } catch (err) {
+      showToast('Failed to delete filter option', 'orange');
+    }
+  };
+
+  // ==========================================
+  // BOOK (INVENTORY) HANDLERS
+  // ==========================================
+  const handleOpenCreateBook = () => {
+    setEditingBook(null);
+    setBookFormData({
+      title: '',
+      author_or_publisher: '',
+      category_id: categoriesList[0]?._id || '',
+      condition: 'LIKE NEW',
+      original_price: '',
+      expected_price: '',
+      image_front_url: '',
+      status: 'ACTIVE',
+      filter_option_ids: []
+    });
+    setIsBookModalOpen(true);
+  };
+
+  const handleOpenEditBook = async (book) => {
+    setEditingBook(book);
+    let selectedOptions = [];
+    try {
+      const res = await fetch(`http://localhost:5000/api/books/${book._id || book.id}`);
+      const data = await res.json();
+      if (data?.data?.mappings) {
+        selectedOptions = data.data.mappings.map(m => m.filter_option_id?._id || m.filter_option_id);
+      }
+    } catch (e) {}
+
+    setBookFormData({
+      title: book.title || '',
+      author_or_publisher: book.author_or_publisher || book.author || '',
+      category_id: book.category_id?._id || book.category_id || categoriesList[0]?._id || '',
+      condition: book.condition || book.cond || 'LIKE NEW',
+      original_price: book.original_price || book.orig || '',
+      expected_price: book.expected_price || book.price || '',
+      image_front_url: book.image_front_url || '',
+      status: book.status || 'ACTIVE',
+      filter_option_ids: selectedOptions
+    });
+    setIsBookModalOpen(true);
+  };
+
+  const handleSaveBook = async (e) => {
+    e.preventDefault();
+    if (!bookFormData.title.trim() || !bookFormData.author_or_publisher.trim() || !bookFormData.original_price || !bookFormData.expected_price) {
+      showToast('Please fill out all required fields', 'orange');
+      return;
+    }
+
+    try {
+      const url = editingBook
+        ? `http://localhost:5000/api/books/${editingBook._id || editingBook.id}`
+        : 'http://localhost:5000/api/books';
+      const method = editingBook ? 'PUT' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bookFormData)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Error');
+
+      showToast(`Book "<strong>${bookFormData.title}</strong>" ${editingBook ? 'updated' : 'listed'} successfully!`, 'teal');
+      await loadData();
+    } catch (err) {
+      showToast('Failed to save book listing', 'orange');
+    }
+
+    setIsBookModalOpen(false);
+  };
+
+  const handleDeleteBook = async (book) => {
+    if (!window.confirm(`Are you sure you want to delete "${book.title}"?`)) return;
+    try {
+      await fetch(`http://localhost:5000/api/books/${book._id || book.id}`, { method: 'DELETE' });
+      showToast(`Book "<strong>${book.title}</strong>" deleted`, 'orange');
+      await loadData();
+    } catch (err) {
+      showToast('Failed to delete book', 'orange');
+    }
+  };
+
+  const handleExportPDF = () => {
+    showToast('Exporting <strong>Admin Report (PDF)</strong>...', 'teal');
+    window.print();
+  };
+
+  const navItems = [
+    {
+      group: 'OVERVIEW', items: [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: ordersList.length > 0 ? `${ordersList.length}` : undefined },
+      ]
+    },
+    {
+      group: 'CATALOG', items: [
+        { id: 'inventory', label: 'Inventory', icon: BookOpen, badge: booksList.length > 0 ? `${booksList.length}` : undefined },
+        { id: 'categories', label: 'Categories', icon: Tag, badge: categoryTree.length > 0 ? `${categoryTree.length}` : undefined },
+      ]
+    },
+    {
+      group: 'PEOPLE', items: [
+        { id: 'users', label: 'Users', icon: Users, badge: usersList.length > 0 ? `${usersList.length}` : undefined },
+        { id: 'inquiries', label: 'Support Inquiries', icon: MessageSquare, badge: contactMessages.filter(m => m.status === 'PENDING').length ? `${contactMessages.filter(m => m.status === 'PENDING').length} new` : undefined },
+        { id: 'resellers', label: 'Resellers', icon: UserCheck, badge: resellersList.length > 0 ? `${resellersList.length}` : undefined },
+        { id: 'delivery', label: 'Delivery Agents', icon: Truck },
+      ]
+    },
+    {
+      group: 'FINANCE', items: [
+        { id: 'returns', label: 'Returns & Refunds', icon: RotateCcw, badge: returnsList.length > 0 ? `${returnsList.length}` : undefined },
+        { id: 'reports', label: 'Reports', icon: FileText },
+      ]
+    },
+    {
+      group: 'SYSTEM', items: [
+        { id: 'settings', label: 'Settings', icon: Settings },
+        { id: 'profile', label: 'Admin Profile', icon: UserCheck },
+      ]
+    },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col md:flex-row font-sans">
+
+      {/* Sidebar */}
+      <aside className="w-full md:w-64 bg-[#142534] border-r border-slate-800/50 p-6 space-y-8 shrink-0">
+
+        {/* Brand */}
+        <div
+          onClick={() => navigate('/admin')}
+          className="flex items-center gap-3 cursor-pointer group"
+        >
+          <div className="w-9 h-9 rounded-xl bg-[#F39800] text-slate-950 font-black text-lg flex items-center justify-center shadow-lg group-hover:scale-105 transition transform">
+            F
+          </div>
+          <div>
+            <span className="font-extrabold text-sm tracking-wider block">
+              <span className="text-white">FIND</span><span className="text-[#F39800]">BOOKS</span>
+            </span>
+            <span className="text-[10px] font-bold text-[#F39800] uppercase tracking-widest">ADMIN CONSOLE</span>
+          </div>
+        </div>
+
+        {/* Navigation Groups */}
+        <nav className="space-y-6 text-xs font-semibold">
+          {navItems.map((group) => (
+            <div key={group.group} className="space-y-1.5">
+              <div className="text-[10px] font-extrabold text-slate-500 uppercase tracking-widest px-2 pb-1">
+                {group.group}
+              </div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      navigate(item.id === 'dashboard' ? '/admin' : `/admin/${item.id}`);
+                      showToast(`Navigated to <strong>${item.label}</strong>`, 'teal');
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition cursor-pointer text-left ${isActive
+                      ? 'bg-[#1F3347] text-white font-bold shadow-sm'
+                      : 'text-slate-400 hover:bg-[#1F3347]/60 hover:text-white'
+                      }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className={`w-4 h-4 ${isActive ? 'text-[#F39800]' : 'text-slate-400'}`} />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.badge && (
+                      <span className="bg-[#F39800] text-slate-950 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        {/* Sidebar Footer */}
+        <div className="pt-4 mt-auto border-t border-slate-800 space-y-2">
+          <div className="flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-slate-900/80 border border-slate-800">
+            <div className="w-7 h-7 rounded-lg bg-[#F39800] text-slate-950 font-black text-xs flex items-center justify-center">
+              {adminProfile.avatarInitials || 'AD'}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold text-white truncate">{adminProfile.firstName} {adminProfile.lastName}</div>
+              <div className="text-[10px] text-slate-400 truncate">{adminProfile.email}</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              navigate('/admin/login');
+            }}
+            className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 font-bold text-xs rounded-xl border border-rose-500/30 transition cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" /> Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main className="flex-1 p-6 md:p-8 space-y-8 overflow-y-auto">
+
+        {/* Top bar */}
+        <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4">
+          <div>
+            <h1 className="text-2xl font-extrabold text-slate-900 capitalize">
+              {activeTab === 'dashboard' && 'Analytics Dashboard'}
+              {activeTab === 'orders' && 'Orders Management'}
+              {activeTab === 'inventory' && 'Book Inventory & Stock'}
+              {activeTab === 'categories' && 'Categories & Filter Groups'}
+              {activeTab === 'users' && 'Customer & User Directory'}
+              {activeTab === 'inquiries' && 'Support Inquiries & Contact Messages'}
+              {activeTab === 'resellers' && 'Resellers & Verified Sellers'}
+              {activeTab === 'delivery' && 'Delivery Fleet & Logistics'}
+              {activeTab === 'returns' && 'Returns & Refunds Processing'}
+              {activeTab === 'reports' && 'Financial & Performance Reports'}
+              {activeTab === 'settings' && 'Platform & System Settings'}
+              {activeTab === 'profile' && 'Admin Profile & Security'}
+            </h1>
+            <p className="text-xs text-slate-500">
+              {activeTab === 'dashboard' ? 'Live overview · Synchronized with MongoDB' : `Manage and monitor ${activeTab} across FINDBOOKS`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 bg-white border border-slate-200 px-3 py-2 rounded-xl text-xs min-w-[240px] shadow-sm">
+              <Search className="w-3.5 h-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={`Search ${activeTab}...`}
+                className="bg-transparent focus:outline-hidden text-slate-900 w-full placeholder-slate-400"
+              />
+            </div>
+
+            <button
+              onClick={() => navigate('/')}
+              className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs rounded-xl border border-emerald-200 transition cursor-pointer flex items-center gap-1.5 shadow-sm"
+              title="Browse Marketplace as Admin"
+            >
+              <span>🛒 View Marketplace</span>
+            </button>
+
+            <button
+              onClick={handleExportPDF}
+              className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition cursor-pointer flex items-center gap-2 shadow-sm"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-500" /> Export PDF
+            </button>
+          </div>
+        </header>
+
+        {/* ================= TAB 1: DASHBOARD ================= */}
+        {activeTab === 'dashboard' && (
+          <div className="space-y-8">
+            {/* KPI Cards Row (Real Data) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                <div className="text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">TOTAL REVENUE</div>
+                <div className="text-3xl font-black text-slate-900">₹{adminMetrics.totalRevenue?.toLocaleString() || 0}</div>
+                <div className="flex items-center gap-1 text-xs font-bold text-emerald-500">
+                  <TrendingUp className="w-3.5 h-3.5" /> From paid orders
+                </div>
+              </div>
+
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                <div className="text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">TOTAL ORDERS</div>
+                <div className="text-3xl font-black text-slate-900">{adminMetrics.totalOrders || ordersList.length}</div>
+                <div className="flex items-center gap-1 text-xs font-bold text-emerald-500">
+                  <TrendingUp className="w-3.5 h-3.5" /> {ordersList.filter(o => o.order_status === 'PLACED').length} pending dispatch
+                </div>
+              </div>
+
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                <div className="text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">REGISTERED USERS</div>
+                <div className="text-3xl font-black text-slate-900">{adminMetrics.totalUsers || usersList.length}</div>
+                <div className="flex items-center gap-1 text-xs font-bold text-emerald-500">
+                  <TrendingUp className="w-3.5 h-3.5" /> Verified accounts
+                </div>
+              </div>
+
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                <div className="text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">ACTIVE LISTINGS</div>
+                <div className="text-3xl font-black text-slate-900">{adminMetrics.activeListings || booksList.length}</div>
+                <div className="flex items-center gap-1 text-xs font-bold text-emerald-500">
+                  <TrendingUp className="w-3.5 h-3.5" /> Across {categoryTree.length} categories
+                </div>
+              </div>
+            </div>
+
+            {/* Recent Orders & Sellers Row */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Recent Orders Table */}
+              <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-extrabold text-sm text-slate-900">Recent Marketplace Orders</h3>
+                  <button
+                    onClick={() => navigate('/admin/orders')}
+                    className="text-xs font-bold text-[#142534] hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    View all ({ordersList.length}) <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {ordersList.length === 0 ? (
+                  <div className="py-12 text-center text-slate-400 text-xs italic">
+                    No orders placed yet. Orders will show here in real-time as customers purchase books.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="text-[10px] font-extrabold text-slate-500 border-b border-slate-200 uppercase bg-slate-50">
+                        <tr>
+                          <th className="py-2.5 px-3">ORDER #</th>
+                          <th className="py-2.5 px-3">BUYER</th>
+                          <th className="py-2.5 px-3">PAYMENT</th>
+                          <th className="py-2.5 px-3">STATUS</th>
+                          <th className="py-2.5 px-3 text-right">TOTAL</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {ordersList.slice(0, 5).map((order) => (
+                          <tr key={order._id} className="hover:bg-slate-50 transition">
+                            <td className="py-3 px-3 font-mono font-bold text-[#142534]">{order.order_number}</td>
+                            <td className="px-3 font-semibold text-slate-900">
+                              {order.buyer_id?.firstName ? `${order.buyer_id.firstName} ${order.buyer_id.lastName || ''}` : 'Customer'}
+                            </td>
+                            <td className="px-3 text-slate-600">{order.payment_method} ({order.payment_status})</td>
+                            <td className="px-3">
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                order.order_status === 'DELIVERED' ? 'bg-emerald-100 text-emerald-700' :
+                                order.order_status === 'PLACED' ? 'bg-amber-100 text-amber-700' :
+                                'bg-sky-100 text-sky-700'
+                              }`}>
+                                {order.order_status}
+                              </span>
+                            </td>
+                            <td className="px-3 text-right font-black text-slate-900">₹{order.total_amount}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Active Sellers / Resellers */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-extrabold text-sm text-slate-900">Top Resellers & Sellers</h3>
+                  <button onClick={() => navigate('/admin/resellers')} className="text-xs font-bold text-[#142534] hover:underline">
+                    View all
+                  </button>
+                </div>
+
+                {resellersList.length === 0 ? (
+                  <div className="py-8 text-center text-slate-400 text-xs italic">
+                    Registered resellers will appear here once they list books.
+                  </div>
+                ) : (
+                  <div className="space-y-3 text-xs">
+                    {resellersList.slice(0, 5).map((r, i) => (
+                      <div key={r._id || i} className="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-100">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-6 h-6 rounded-lg bg-[#F39800] text-slate-950 font-black text-[11px] flex items-center justify-center">
+                            {i + 1}
+                          </span>
+                          <div>
+                            <h4 className="font-bold text-slate-900">{r.firstName} {r.lastName || ''}</h4>
+                            <p className="text-[10px] text-slate-500">{r.totalListings} listings · {r.soldListings} sold</p>
+                          </div>
+                        </div>
+                        <span className="font-black text-slate-900">₹{r.totalEarnings}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= TAB 2: ORDERS MANAGEMENT ================= */}
+        {activeTab === 'orders' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">All Marketplace Orders ({ordersList.length})</h3>
+                <p className="text-xs text-slate-500">Live order fulfillment, courier assignments, and status updates</p>
+              </div>
+            </div>
+
+            {ordersList.length === 0 ? (
+              <div className="py-16 text-center text-slate-400 text-xs bg-slate-50 rounded-2xl border border-slate-200">
+                No orders in the database yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-[10px] font-extrabold text-slate-500 border-b border-slate-200 uppercase bg-slate-50">
+                    <tr>
+                      <th className="py-3 px-3">ORDER #</th>
+                      <th className="py-3 px-3">BUYER</th>
+                      <th className="py-3 px-3">ITEMS</th>
+                      <th className="py-3 px-3">DATE</th>
+                      <th className="py-3 px-3">STATUS</th>
+                      <th className="py-3 px-3">TOTAL</th>
+                      <th className="py-3 px-3 text-right">CHANGE STATUS</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {ordersList
+                      .filter(o => searchQuery === '' || 
+                        o.order_number?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        o.buyer_id?.firstName?.toLowerCase().includes(searchQuery.toLowerCase())
+                      )
+                      .map((o) => (
+                        <tr key={o._id} className="hover:bg-slate-50 transition">
+                          <td className="py-3.5 px-3 font-mono font-bold text-[#142534]">{o.order_number}</td>
+                          <td className="px-3 font-semibold text-slate-900">
+                            {o.buyer_id?.firstName ? `${o.buyer_id.firstName} ${o.buyer_id.lastName || ''}` : 'Customer'}
+                            <div className="text-[10px] text-slate-400">{o.buyer_id?.email || ''}</div>
+                          </td>
+                          <td className="px-3 text-slate-600">{o.items?.length || 1} book(s)</td>
+                          <td className="px-3 text-slate-500">{new Date(o.createdAt).toLocaleDateString()}</td>
+                          <td className="px-3">
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                              o.order_status === 'DELIVERED' ? 'bg-emerald-100 text-emerald-700' :
+                              o.order_status === 'CANCELLED' ? 'bg-rose-100 text-rose-700' :
+                              o.order_status === 'PLACED' ? 'bg-amber-100 text-amber-700' :
+                              'bg-sky-100 text-sky-700'
+                            }`}>
+                              {o.order_status}
+                            </span>
+                          </td>
+                          <td className="px-3 font-black text-slate-900">₹{o.total_amount}</td>
+                          <td className="px-3 text-right">
+                            <select
+                              value={o.order_status}
+                              onChange={(e) => handleUpdateOrderStatus(o._id, e.target.value)}
+                              className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold py-1 px-2 rounded-lg border border-slate-200 cursor-pointer"
+                            >
+                              <option value="PLACED">PLACED</option>
+                              <option value="CONFIRMED">CONFIRMED</option>
+                              <option value="DISPATCHED">DISPATCHED</option>
+                              <option value="OUT_FOR_DELIVERY">OUT FOR DELIVERY</option>
+                              <option value="DELIVERED">DELIVERED</option>
+                              <option value="CANCELLED">CANCELLED</option>
+                              <option value="RETURNED">RETURNED</option>
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= TAB 3: INVENTORY ================= */}
+        {activeTab === 'inventory' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">Book Inventory & Listings ({booksList.length})</h3>
+                <p className="text-xs text-slate-500">Manage live books, assign categories, and configure dynamic filter mappings</p>
+              </div>
+              <button
+                onClick={handleOpenCreateBook}
+                className="px-4 py-2 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>+ Add New Book</span>
+              </button>
+            </div>
+
+            {booksList.length === 0 ? (
+              <div className="py-12 bg-slate-50 rounded-2xl border border-slate-200 text-center space-y-2 p-6">
+                <BookOpen className="w-8 h-8 text-slate-300 mx-auto" />
+                <p className="text-xs font-bold text-slate-700">No books found in inventory</p>
+                <p className="text-[11px] text-slate-400">Add your first book listing to populate the catalog and database.</p>
+                <button
+                  onClick={handleOpenCreateBook}
+                  className="mt-2 px-4 py-1.5 bg-[#0B444C] text-white font-bold text-xs rounded-xl cursor-pointer"
+                >
+                  + Add Book Now
+                </button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-[10px] font-extrabold text-slate-500 border-b border-slate-200 uppercase bg-slate-50">
+                    <tr>
+                      <th className="py-3 px-3">TITLE &amp; AUTHOR</th>
+                      <th className="py-3 px-3">CATEGORY</th>
+                      <th className="py-3 px-3">DYNAMIC FILTER MAPPINGS</th>
+                      <th className="py-3 px-3">CONDITION</th>
+                      <th className="py-3 px-3">PRICE / MRP</th>
+                      <th className="py-3 px-3">STATUS</th>
+                      <th className="py-3 px-3 text-right">ACTIONS</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {booksList
+                      .filter(b => searchQuery === '' || 
+                        b.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        b.author_or_publisher?.toLowerCase().includes(searchQuery.toLowerCase())
+                      )
+                      .map((book) => {
+                        const catName = book.category_id?.name || 'General';
+                        const mappings = book.mappings || [];
+                        return (
+                          <tr key={book._id || book.id} className="hover:bg-slate-50 transition">
+                            <td className="py-3.5 px-3">
+                              <div className="font-bold text-slate-900">{book.title}</div>
+                              <div className="text-[11px] text-slate-500">{book.author_or_publisher || book.author}</div>
+                            </td>
+                            <td className="px-3">
+                              <span className="bg-[#0B444C]/10 text-[#0B444C] font-bold text-[10px] px-2 py-0.5 rounded-full">
+                                {catName}
+                              </span>
+                            </td>
+                            <td className="px-3">
+                              <div className="flex flex-wrap gap-1 max-w-xs">
+                                {mappings.length === 0 ? (
+                                  <span className="text-[10px] text-slate-400 italic">No filters mapped</span>
+                                ) : (
+                                  mappings.map((m, idx) => {
+                                    const optName = m.filter_option_id?.name || m.filter_option_id;
+                                    const grpName = m.filter_option_id?.filter_group_id?.name;
+                                    return (
+                                      <span key={idx} className="bg-slate-100 border border-slate-200 text-slate-700 text-[9px] font-semibold px-1.5 py-0.5 rounded">
+                                        {grpName ? `${grpName}: ${optName}` : optName}
+                                      </span>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-3 font-semibold text-slate-700">{book.condition}</td>
+                            <td className="px-3">
+                              <div className="font-black text-slate-900">₹{book.expected_price}</div>
+                              {book.original_price && (
+                                <div className="text-[10px] text-slate-400 line-through">₹{book.original_price}</div>
+                              )}
+                            </td>
+                            <td className="px-3">
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                book.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                              }`}>
+                                {book.status}
+                              </span>
+                            </td>
+                            <td className="px-3 text-right space-x-1 whitespace-nowrap">
+                              <button
+                                onClick={() => handleOpenEditBook(book)}
+                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-[11px] cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                onClick={() => handleDeleteBook(book)}
+                                className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg font-bold text-[11px] cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= TAB 4: CATEGORIES ================= */}
+        {activeTab === 'categories' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">Category &amp; Filter Hierarchy ({categoryTree.length})</h3>
+                <p className="text-xs text-slate-500">Configure categories, filter groups, and option pills</p>
+              </div>
+              <button
+                onClick={handleOpenCreateCategory}
+                className="px-4 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>+ Create Category</span>
+              </button>
+            </div>
+
+            {categoryTree.length === 0 ? (
+              <div className="py-12 bg-slate-50 rounded-2xl border border-slate-200 text-center space-y-2 p-6">
+                <Tag className="w-8 h-8 text-slate-300 mx-auto" />
+                <p className="text-xs font-bold text-slate-700">No categories found in database</p>
+                <button
+                  onClick={handleOpenCreateCategory}
+                  className="mt-2 px-4 py-1.5 bg-[#0B444C] text-white font-bold text-xs rounded-xl cursor-pointer"
+                >
+                  + Create Category
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {categoryTree
+                  .filter(cat => searchQuery === '' || cat.name?.toLowerCase().includes(searchQuery.toLowerCase()))
+                  .map((cat) => {
+                    const groups = cat.groups || cat.filterGroups || [];
+                    return (
+                      <div key={cat._id || cat.id} className="p-5 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/60 pb-3">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <span className="w-2.5 h-2.5 rounded-full bg-[#F39800]"></span>
+                              <h4 className="font-extrabold text-sm text-slate-900">{cat.name}</h4>
+                              <span className="text-[10px] font-mono bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded">
+                                slug: {cat.slug || 'n/a'}
+                              </span>
+                            </div>
+                            {cat.description && (
+                              <p className="text-xs text-slate-500 pl-4.5">{cat.description}</p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => handleOpenCreateFilterGroup(cat._id || cat.id)}
+                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition flex items-center gap-1 cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" /> + Filter Group
+                            </button>
+                            <button
+                              onClick={() => handleOpenEditCategory(cat)}
+                              className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold rounded-lg border border-slate-200 cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              onClick={() => handleDeleteCategory(cat)}
+                              className="px-2.5 py-1.5 bg-white hover:bg-rose-50 text-rose-600 text-xs font-bold rounded-lg border border-slate-200 cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="pl-0 sm:pl-4 space-y-3">
+                          <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">
+                            FILTER GROUPS &amp; OPTIONS ({groups.length})
+                          </span>
+
+                          {groups.length === 0 ? (
+                            <div className="p-3.5 bg-white rounded-xl border border-dashed border-slate-200 text-slate-400 text-xs flex items-center justify-between">
+                              <span>No filter groups yet for this category.</span>
+                              <button
+                                onClick={() => handleOpenCreateFilterGroup(cat._id || cat.id)}
+                                className="text-[#105963] font-bold hover:underline cursor-pointer"
+                              >
+                                + Add First Filter Group
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              {groups.map((group) => (
+                                <div key={group._id || group.id} className="p-4 bg-white rounded-xl border border-slate-200 space-y-3 shadow-xs">
+                                  <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-bold text-xs text-slate-800">{group.name}</span>
+                                      {group.is_required && (
+                                        <span className="text-[9px] font-black uppercase bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
+                                          Required
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        onClick={() => handleOpenCreateFilterOption(group._id || group.id)}
+                                        className="text-[10px] text-emerald-700 bg-emerald-50 hover:bg-emerald-100 font-bold px-2 py-0.5 rounded cursor-pointer"
+                                      >
+                                        + Option
+                                      </button>
+                                      <button
+                                        onClick={() => handleOpenEditFilterGroup(group)}
+                                        className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+                                      >
+                                        <Edit2 className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        onClick={() => handleDeleteFilterGroup(group)}
+                                        className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                    {(!group.options || group.options.length === 0) ? (
+                                      <span className="text-[11px] text-slate-400 italic">No options added yet</span>
+                                    ) : (
+                                      group.options.map((opt) => (
+                                        <span
+                                          key={opt._id || opt.id}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold rounded-lg border border-slate-200"
+                                        >
+                                          <span>{opt.name}</span>
+                                          <button
+                                            onClick={() => handleDeleteFilterOption(opt)}
+                                            className="text-slate-400 hover:text-rose-600 ml-0.5 cursor-pointer"
+                                            title="Delete option"
+                                          >
+                                            ×
+                                          </button>
+                                        </span>
+                                      ))
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= TAB 5: USERS ================= */}
+        {activeTab === 'users' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">Registered Users &amp; Customers ({usersList.length})</h3>
+                <p className="text-xs text-slate-500">Live directory of all user accounts, roles, and status</p>
+              </div>
+            </div>
+
+            {usersList.length === 0 ? (
+              <div className="py-12 text-center text-slate-400 text-xs italic">No user accounts found.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-[10px] font-extrabold text-slate-500 border-b border-slate-200 uppercase bg-slate-50">
+                    <tr>
+                      <th className="py-3 px-3">USER NAME</th>
+                      <th className="py-3 px-3">EMAIL</th>
+                      <th className="py-3 px-3">ROLE</th>
+                      <th className="py-3 px-3">ORDERS PLACED</th>
+                      <th className="py-3 px-3">BOOKS LISTED</th>
+                      <th className="py-3 px-3">STATUS</th>
+                      <th className="py-3 px-3 text-right">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {usersList
+                      .filter(u => searchQuery === '' ||
+                        u.firstName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        u.email?.toLowerCase().includes(searchQuery.toLowerCase())
+                      )
+                      .map((u) => (
+                        <tr key={u._id} className="hover:bg-slate-50 transition">
+                          <td className="py-3.5 px-3 font-bold text-slate-900">{u.firstName} {u.lastName || ''}</td>
+                          <td className="px-3 text-slate-600">{u.email}</td>
+                          <td className="px-3 uppercase font-mono text-[10px] text-slate-700 font-bold">{u.role}</td>
+                          <td className="px-3 text-slate-800 font-semibold">{u.orderCount || 0}</td>
+                          <td className="px-3 text-slate-800 font-semibold">{u.listedBooksCount || 0}</td>
+                          <td className="px-3">
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                              u.status === 'banned' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
+                            }`}>
+                              {u.status || 'active'}
+                            </span>
+                          </td>
+                          <td className="px-3 text-right">
+                            <button
+                              onClick={() => handleToggleUserStatus(u._id)}
+                              className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer ${
+                                u.status === 'banned' ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+                              }`}
+                            >
+                              {u.status === 'banned' ? 'Unban' : 'Ban Account'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= TAB 6: RESELLERS ================= */}
+        {activeTab === 'resellers' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">Resellers &amp; Sellers ({resellersList.length})</h3>
+                <p className="text-xs text-slate-500">Live sales, earnings, and payout disbursements</p>
+              </div>
+            </div>
+
+            {resellersList.length === 0 ? (
+              <div className="py-12 text-center text-slate-400 text-xs italic">No registered sellers found yet.</div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {resellersList.map((res) => (
+                  <div key={res._id} className="p-4 rounded-xl border border-slate-200 flex items-center justify-between bg-slate-50/40">
+                    <div className="space-y-1">
+                      <h4 className="font-bold text-xs text-slate-900">{res.firstName} {res.lastName || ''}</h4>
+                      <p className="text-[11px] text-slate-600">{res.totalListings} listings · {res.soldListings} sold</p>
+                      <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md inline-block">
+                        KYC {res.kycStatus}
+                      </span>
+                    </div>
+                    <div className="text-right space-y-1">
+                      <div className="text-sm font-black text-slate-900">₹{res.totalEarnings}</div>
+                      <button
+                        onClick={() => handleReleasePayout(res)}
+                        className="px-3 py-1 bg-[#142534] hover:bg-[#1b3247] text-white text-[11px] font-bold rounded-lg cursor-pointer transition"
+                      >
+                        Release Payout
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= TAB 7: DELIVERY ================= */}
+        {activeTab === 'delivery' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">Logistics &amp; Delivery ({deliveriesList.length})</h3>
+                <p className="text-xs text-slate-500">Live courier tracking and shipment monitoring</p>
+              </div>
+            </div>
+
+            {deliveriesList.length === 0 ? (
+              <div className="py-12 text-center text-slate-400 text-xs italic">No active deliveries.</div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {deliveriesList.map((del) => (
+                  <div key={del._id} className="p-5 rounded-xl border border-slate-200 space-y-3 bg-slate-50/50">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-bold text-xs text-slate-900">{del.order_number}</h4>
+                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
+                        del.order_status === 'DELIVERED' ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'
+                      }`}>
+                        {del.order_status}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-700">
+                      Partner: <strong>{del.delivery_agent_name}</strong>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Buyer: {del.buyer?.firstName || 'Customer'} · ₹{del.total_amount}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= TAB 8: RETURNS ================= */}
+        {activeTab === 'returns' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">Returns &amp; Cancellations ({returnsList.length})</h3>
+                <p className="text-xs text-slate-500">Manage buyer return requests, refunds, and cancellations</p>
+              </div>
+            </div>
+
+            {returnsList.length === 0 ? (
+              <div className="py-12 text-center text-slate-400 text-xs italic">
+                No active return or cancellation requests.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {returnsList.map((ret) => (
+                  <div key={ret._id} className="p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-xs text-slate-900">{ret.order_number}</span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-700">{ret.order_status}</span>
+                      </div>
+                      <p className="text-xs font-semibold text-slate-800">
+                        Buyer: {ret.buyer_id?.firstName || 'Customer'} ({ret.buyer_id?.email || ''})
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-black text-xs text-slate-900">₹{ret.total_amount}</span>
+                      {ret.order_status !== 'RETURNED' && (
+                        <button
+                          onClick={() => handleProcessRefund(ret)}
+                          className="px-3 py-1.5 bg-[#0B444C] text-white text-xs font-bold rounded-lg cursor-pointer hover:bg-[#08343A]"
+                        >
+                          Process Refund
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= TAB 9: INQUIRIES ================= */}
+        {activeTab === 'inquiries' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">Support Inquiries &amp; Contact Messages ({contactMessages.length})</h3>
+                <p className="text-xs text-slate-500">Live submissions from users via the Contact form</p>
+              </div>
+            </div>
+
+            {contactMessages.length === 0 ? (
+              <div className="py-12 text-center text-slate-400 text-xs italic">No support inquiries received yet.</div>
+            ) : (
+              <div className="space-y-3">
+                {contactMessages.map((msg) => (
+                  <div key={msg._id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-xs text-slate-900">{msg.name}</span>
+                        <span className="text-[10px] text-slate-400 font-mono">({msg.email})</span>
+                      </div>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                        msg.status === 'RESOLVED' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                      }`}>
+                        {msg.status || 'PENDING'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-700 leading-relaxed font-medium">{msg.message}</p>
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
+                      <span className="text-[10px] text-slate-400">Subject: {msg.subject || 'General'}</span>
+                      <button
+                        onClick={() => handleUpdateInquiryStatus(msg._id, msg.status === 'RESOLVED' ? 'PENDING' : 'RESOLVED')}
+                        className="text-xs font-bold text-[#105963] hover:underline cursor-pointer"
+                      >
+                        Mark as {msg.status === 'RESOLVED' ? 'Pending' : 'Resolved'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= TAB 10: REPORTS ================= */}
+        {activeTab === 'reports' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">Financial Reports &amp; Metrics</h3>
+                <p className="text-xs text-slate-500">Calculated directly from live MongoDB records</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-1">
+                <div className="text-[10px] font-bold text-slate-400">TOTAL REVENUE (PAID)</div>
+                <div className="text-xl font-black text-slate-900">₹{adminMetrics.totalRevenue?.toLocaleString()}</div>
+              </div>
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-1">
+                <div className="text-[10px] font-bold text-slate-400">TOTAL COMPLETED ORDERS</div>
+                <div className="text-xl font-black text-slate-900">{adminMetrics.totalOrders}</div>
+              </div>
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-1">
+                <div className="text-[10px] font-bold text-slate-400">ACTIVE INVENTORY COUNT</div>
+                <div className="text-xl font-black text-slate-900">{adminMetrics.activeListings} books</div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= TAB 11: SETTINGS ================= */}
+        {activeTab === 'settings' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div className="border-b border-slate-100 pb-4">
+              <h3 className="font-extrabold text-base text-slate-900">Platform Settings</h3>
+              <p className="text-xs text-slate-500">Marketplace parameters and configurations</p>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                showToast('Settings saved successfully!', 'teal');
+              }}
+              className="space-y-4 max-w-xl text-xs"
+            >
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">Platform Name</label>
+                <input type="text" defaultValue="FINDBOOKS Marketplace" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium" />
+              </div>
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">Seller Platform Commission (%)</label>
+                <input type="number" defaultValue="15" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium" />
+              </div>
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">Free Shipping Minimum Order (₹)</label>
+                <input type="number" defaultValue="499" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium" />
+              </div>
+              <button
+                type="submit"
+                className="px-6 py-2.5 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold text-xs rounded-xl shadow-xs transition cursor-pointer"
+              >
+                Save Changes
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* ================= TAB 12: PROFILE ================= */}
+        {activeTab === 'profile' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div className="border-b border-slate-100 pb-4">
+              <h3 className="font-extrabold text-base text-slate-900">Admin Account Profile</h3>
+              <p className="text-xs text-slate-500">Security credentials & role verification</p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <div className="text-slate-400 font-bold">NAME</div>
+                <div className="font-extrabold text-slate-900">{adminProfile.firstName} {adminProfile.lastName}</div>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <div className="text-slate-400 font-bold">EMAIL</div>
+                <div className="font-extrabold text-slate-900">{adminProfile.email}</div>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <div className="text-slate-400 font-bold">ROLE</div>
+                <div className="font-extrabold text-emerald-700 uppercase">{adminProfile.role}</div>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <div className="text-slate-400 font-bold">STATUS</div>
+                <div className="font-extrabold text-emerald-700">ACTIVE &middot; FULL ACCESS</div>
+              </div>
+            </div>
+          </div>
+        )}
+
+      </main>
+
+      {/* ================= CREATE / EDIT CATEGORY MODAL ================= */}
+      {isCategoryModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-6 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-[#0B444C]/10 text-[#0B444C] flex items-center justify-center">
+                  <FolderPlus className="w-4 h-4" />
+                </div>
+                <h3 className="font-black text-slate-900 text-base">
+                  {editingCategory ? 'Edit Category' : 'Create New Category'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsCategoryModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCategory} className="space-y-4 text-xs">
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">Category Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Engineering & Technology"
+                  value={categoryFormData.name}
+                  onChange={(e) => setCategoryFormData({ ...categoryFormData, name: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">Slug (URL identifier)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. engineering-technology (optional)"
+                  value={categoryFormData.slug}
+                  onChange={(e) => setCategoryFormData({ ...categoryFormData, slug: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">Description</label>
+                <textarea
+                  rows={3}
+                  placeholder="Brief description of books and study materials in this category"
+                  value={categoryFormData.description}
+                  onChange={(e) => setCategoryFormData({ ...categoryFormData, description: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsCategoryModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {editingCategory ? 'Update Category' : 'Save Category'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= CREATE / EDIT FILTER GROUP MODAL ================= */}
+      {isFilterGroupModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-6 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-[#0B444C]/10 text-[#0B444C] flex items-center justify-center">
+                  <Filter className="w-4 h-4" />
+                </div>
+                <h3 className="font-black text-slate-900 text-base">
+                  {editingFilterGroup ? 'Edit Filter Group' : 'Add Filter Group'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsFilterGroupModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveFilterGroup} className="space-y-4 text-xs">
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">Category *</label>
+                <select
+                  required
+                  value={filterGroupFormData.category_id}
+                  onChange={(e) => setFilterGroupFormData({ ...filterGroupFormData, category_id: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                >
+                  <option value="">Select Category</option>
+                  {categoriesList.map((cat) => (
+                    <option key={cat._id || cat.id} value={cat._id || cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">Filter Group Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Branch / Stream, Semester, Subject, Examination"
+                  value={filterGroupFormData.name}
+                  onChange={(e) => setFilterGroupFormData({ ...filterGroupFormData, name: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="checkbox"
+                  id="fg_is_required"
+                  checked={filterGroupFormData.is_required}
+                  onChange={(e) => setFilterGroupFormData({ ...filterGroupFormData, is_required: e.target.checked })}
+                  className="w-4 h-4 rounded text-[#0B444C] focus:ring-[#0B444C] border-slate-300 cursor-pointer"
+                />
+                <label htmlFor="fg_is_required" className="font-bold text-slate-700 cursor-pointer">
+                  Required field when sellers list books in this category
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsFilterGroupModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {editingFilterGroup ? 'Update Filter Group' : 'Save Filter Group'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= CREATE / EDIT FILTER OPTION MODAL ================= */}
+      {isFilterOptionModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-6 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-[#0B444C]/10 text-[#0B444C] flex items-center justify-center">
+                  <Tag className="w-4 h-4" />
+                </div>
+                <h3 className="font-black text-slate-900 text-base">
+                  {editingFilterOption ? 'Edit Filter Option' : 'Add Filter Option'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsFilterOptionModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveFilterOption} className="space-y-4 text-xs">
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">Filter Group *</label>
+                <select
+                  required
+                  value={filterOptionFormData.filter_group_id}
+                  onChange={(e) => setFilterOptionFormData({ ...filterOptionFormData, filter_group_id: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                >
+                  <option value="">Select Filter Group</option>
+                  {categoryTree.flatMap(c => (c.groups || []).map(g => ({ ...g, categoryName: c.name }))).map((grp) => (
+                    <option key={grp._id || grp.id} value={grp._id || grp.id}>
+                      {grp.name} ({grp.categoryName})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">Option Value / Label *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Computer Science (CSE), Semester 4, NCERT, Gate 2025"
+                  value={filterOptionFormData.name}
+                  onChange={(e) => setFilterOptionFormData({ ...filterOptionFormData, name: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">Slug (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. cse, sem-4, ncert"
+                  value={filterOptionFormData.slug}
+                  onChange={(e) => setFilterOptionFormData({ ...filterOptionFormData, slug: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsFilterOptionModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {editingFilterOption ? 'Update Option' : 'Save Option'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= CREATE / EDIT BOOK (WITH FILTER MAPPINGS) MODAL ================= */}
+      {isBookModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-6 my-8 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#F39800]/15 text-[#F39800] flex items-center justify-center">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 text-lg">
+                    {editingBook ? 'Edit Book Listing' : 'Add New Book to Inventory'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">Configure book details &amp; filter attribute mappings</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsBookModalOpen(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveBook} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label className="font-bold text-slate-700">Book Title *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Higher Engineering Mathematics"
+                    value={bookFormData.title}
+                    onChange={(e) => setBookFormData({ ...bookFormData, title: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Author / Publisher *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. B.S. Grewal / Khanna Publishers"
+                    value={bookFormData.author_or_publisher}
+                    onChange={(e) => setBookFormData({ ...bookFormData, author_or_publisher: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Category *</label>
+                  <select
+                    required
+                    value={bookFormData.category_id}
+                    onChange={(e) => setBookFormData({ ...bookFormData, category_id: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  >
+                    <option value="">Select Category</option>
+                    {categoriesList.map((cat) => (
+                      <option key={cat._id || cat.id} value={cat._id || cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Condition *</label>
+                  <select
+                    value={bookFormData.condition}
+                    onChange={(e) => setBookFormData({ ...bookFormData, condition: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  >
+                    <option value="NEW">Brand New / Sealed</option>
+                    <option value="LIKE NEW">Like New (Unmarked)</option>
+                    <option value="GOOD">Good (Light Use)</option>
+                    <option value="ACCEPTABLE">Acceptable (Highlighted/Readable)</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Inventory Status *</label>
+                  <select
+                    value={bookFormData.status}
+                    onChange={(e) => setBookFormData({ ...bookFormData, status: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  >
+                    <option value="ACTIVE">Active (Available for Sale)</option>
+                    <option value="SOLD">Sold Out</option>
+                    <option value="INACTIVE">Draft / Inactive</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Original MRP (₹) *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    placeholder="e.g. 595"
+                    value={bookFormData.original_price}
+                    onChange={(e) => setBookFormData({ ...bookFormData, original_price: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Expected Selling Price (₹) *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    placeholder="e.g. 290"
+                    value={bookFormData.expected_price}
+                    onChange={(e) => setBookFormData({ ...bookFormData, expected_price: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label className="font-bold text-slate-700">Book Cover Image URL</label>
+                  <input
+                    type="url"
+                    placeholder="https://images.unsplash.com/photo-..."
+                    value={bookFormData.image_front_url}
+                    onChange={(e) => setBookFormData({ ...bookFormData, image_front_url: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  />
+                </div>
+              </div>
+
+              {/* Dynamic Filter Group Selector for this Book's Category */}
+              <div className="space-y-3 pt-2 border-t border-slate-100 bg-slate-50 p-4 rounded-2xl border">
+                <div className="flex items-center justify-between">
+                  <label className="font-extrabold text-slate-900 text-xs">
+                    Assign Filter Attributes (BookFilterMapping)
+                  </label>
+                  <span className="text-[10px] text-slate-400">Select applicable options</span>
+                </div>
+
+                {(() => {
+                  const selectedCategoryNode = categoryTree.find(c => (c._id || c.id) === bookFormData.category_id);
+                  if (!selectedCategoryNode || !selectedCategoryNode.groups || selectedCategoryNode.groups.length === 0) {
+                    return (
+                      <p className="text-[11px] text-slate-400 italic py-2">
+                        {bookFormData.category_id
+                          ? 'No filter groups created for this category yet. Add Filter Groups in the Categories tab.'
+                          : 'Select a category above to view its filter attributes (e.g. Branch, Semester, Subject).'}
+                      </p>
+                    );
+                  }
+
+                  return (
+                    <div className="space-y-3">
+                      {selectedCategoryNode.groups.map(group => (
+                        <div key={group._id || group.id} className="space-y-1.5 bg-white p-3 rounded-xl border border-slate-200/80">
+                          <span className="font-bold text-[11px] text-slate-800 flex items-center gap-1">
+                            {group.name}
+                            {group.is_required && <span className="text-red-500 text-xs">*</span>}
+                          </span>
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {(group.options || []).length === 0 ? (
+                              <span className="text-[10px] text-slate-400">No options in this group</span>
+                            ) : (
+                              group.options.map(opt => {
+                                const optId = opt._id || opt.id;
+                                const isChecked = bookFormData.filter_option_ids.includes(optId);
+                                return (
+                                  <button
+                                    type="button"
+                                    key={optId}
+                                    onClick={() => {
+                                      const cur = [...bookFormData.filter_option_ids];
+                                      if (cur.includes(optId)) {
+                                        setBookFormData({ ...bookFormData, filter_option_ids: cur.filter(id => id !== optId) });
+                                      } else {
+                                        setBookFormData({ ...bookFormData, filter_option_ids: [...cur, optId] });
+                                      }
+                                    }}
+                                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer flex items-center gap-1 ${
+                                      isChecked
+                                        ? 'bg-[#0B444C] text-white border-[#0B444C] shadow-xs'
+                                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {isChecked && <Check className="w-3 h-3" />}
+                                    {opt.name}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsBookModalOpen(false)}
+                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 bg-[#F39800] hover:bg-[#e08b00] text-slate-950 font-black rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {editingBook ? 'Update Listing' : 'Save & Publish Book'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}

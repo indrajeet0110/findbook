@@ -1,0 +1,282 @@
+{
+  "_meta": {
+    "description": "Seed dummy data structured in strict ascending dependency order for FINDBOOKS",
+    "execution_order": [
+      "1. categories",
+      "2. filter_groups",
+      "3. filter_options",
+      "4. books",
+      "5. book_filters_mapping"
+    ]
+  },
+  "categories": [
+    {
+      "_id": "65f1a1000000000000000001",
+      "name": "School Textbooks (K-12)",
+      "slug": "school-textbooks",
+      "description": "NCERT, CBSE, ICSE, and State Board textbooks for grades 1 to 12.",
+      "createdAt": "2026-03-01T10:00:00.000Z",
+      "updatedAt": "2026-03-01T10:00:00.000Z"
+    },
+    {
+      "_id": "65f1a1000000000000000002",
+      "name": "Engineering & Entrance",
+      "slug": "engineering-entrance",
+      "description": "JEE Main, Advanced, GATE, and B.Tech engineering semester textbooks.",
+      "createdAt": "2026-03-01T10:00:00.000Z",
+      "updatedAt": "2026-03-01T10:00:00.000Z"
+    },
+    {
+      "_id": "65f1a1000000000000000003",
+      "name": "Fiction & Literature",
+      "slug": "fiction-literature",
+      "description": "Best-selling novels, thrillers, literature, and self-help classics.",
+      "createdAt": "2026-03-01T10:00:00.000Z",
+      "updatedAt": "2026-03-01T10:00:00.000Z"
+    }
+  ],
+  "filter_groups": [
+    {
+      "_id": "65f1a2000000000000000001",
+      "category_id": "65f1a1000000000000000001",
+      "name": "Educational Board",
+      "is_required": true,
+      "createdAt": "2026-03-01T10:05:00.000Z",
+      "updatedAt": "2026-03-01T10:05:00.000Z"
+    },
+    {
+      "_id": "65f1a2000000000000000002",
+      "category_id": "65f1a1000000000000000001",
+      "name": "Standard / Class",
+      "is_required": true,
+      "createdAt": "2026-03-01T10:05:00.000Z",
+      "updatedAt": "2026-03-01T10:05:00.000Z"
+    },
+    {
+      "_id": "65f1a2000000000000000003",
+      "category_id": "65f1a1000000000000000001",
+      "name": "Book Condition",
+      "is_required": false,
+      "createdAt": "2026-03-01T10:05:00.000Z",
+      "updatedAt": "2026-03-01T10:05:00.000Z"
+    },
+    {
+      "_id": "65f1a2000000000000000004",
+      "category_id": "65f1a1000000000000000002",
+      "name": "Exam Stream",
+      "is_required": true,
+      "createdAt": "2026-03-01T10:05:00.000Z",
+      "updatedAt": "2026-03-01T10:05:00.000Z"
+    }
+  ],
+  "filter_options": [
+    {
+      "_id": "65f1a3000000000000000001",
+      "filter_group_id": "65f1a2000000000000000001",
+      "name": "CBSE",
+      "slug": "cbse",
+      "createdAt": "2026-03-01T10:10:00.000Z",
+      "updatedAt": "2026-03-01T10:10:00.000Z"
+    },
+    {
+      "_id": "65f1a3000000000000000002",
+      "filter_group_id": "65f1a2000000000000000001",
+      "name": "ICSE",
+      "slug": "icse",
+      "createdAt": "2026-03-01T10:10:00.000Z",
+      "updatedAt": "2026-03-01T10:10:00.000Z"
+    },
+    {
+      "_id": "65f1a3000000000000000003",
+      "filter_group_id": "65f1a2000000000000000002",
+      "name": "Class 10",
+      "slug": "class-10",
+      "createdAt": "2026-03-01T10:10:00.000Z",
+      "updatedAt": "2026-03-01T10:10:00.000Z"
+    },
+    {
+      "_id": "65f1a3000000000000000004",
+      "filter_group_id": "65f1a2000000000000000002",
+      "name": "Class 12",
+      "slug": "class-12",
+      "createdAt": "2026-03-01T10:10:00.000Z",
+      "updatedAt": "2026-03-01T10:10:00.000Z"
+    },
+    {
+      "_id": "65f1a3000000000000000005",
+      "filter_group_id": "65f1a2000000000000000003",
+      "name": "Like New",
+      "slug": "likenew",
+      "createdAt": "2026-03-01T10:10:00.000Z",
+      "updatedAt": "2026-03-01T10:10:00.000Z"
+    },
+    {
+      "_id": "65f1a3000000000000000006",
+      "filter_group_id": "65f1a2000000000000000003",
+      "name": "Good",
+      "slug": "good",
+      "createdAt": "2026-03-01T10:10:00.000Z",
+      "updatedAt": "2026-03-01T10:10:00.000Z"
+    },
+    {
+      "_id": "65f1a3000000000000000007",
+      "filter_group_id": "65f1a2000000000000000004",
+      "name": "JEE Mains & Advanced",
+      "slug": "jee-mains-advanced",
+      "createdAt": "2026-03-01T10:10:00.000Z",
+      "updatedAt": "2026-03-01T10:10:00.000Z"
+    }
+  ],
+  "books": [
+    {
+      "_id": "65f1a4000000000000000001",
+      "category_id": "65f1a1000000000000000001",
+      "title": "NCERT Mathematics Textbook Class 10",
+      "author_or_publisher": "NCERT Editorial",
+      "author": "Class 10 · CBSE",
+      "condition": "LIKE NEW",
+      "cond": "LIKE NEW",
+      "original_price": 286,
+      "orig": 286,
+      "expected_price": 149,
+      "price": 149,
+      "rating": "4.2★",
+      "reviews": 124,
+      "color": "bg-teal-700",
+      "disc": "48% OFF",
+      "image_front_url": "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600",
+      "status": "ACTIVE",
+      "createdAt": "2026-03-01T10:15:00.000Z",
+      "updatedAt": "2026-03-01T10:15:00.000Z"
+    },
+    {
+      "_id": "65f1a4000000000000000002",
+      "category_id": "65f1a1000000000000000001",
+      "title": "Physics NCERT Part 1 & 2 Class 12",
+      "author_or_publisher": "NCERT Editorial Board",
+      "author": "Class 12 · CBSE",
+      "condition": "GOOD",
+      "cond": "GOOD",
+      "original_price": 375,
+      "orig": 375,
+      "expected_price": 210,
+      "price": 210,
+      "rating": "4.4★",
+      "reviews": 248,
+      "color": "bg-sky-800",
+      "disc": "44% OFF",
+      "image_front_url": "https://images.unsplash.com/photo-1532012164546-f432f2e3777f?w=600",
+      "status": "ACTIVE",
+      "createdAt": "2026-03-01T10:15:00.000Z",
+      "updatedAt": "2026-03-01T10:15:00.000Z"
+    },
+    {
+      "_id": "65f1a4000000000000000003",
+      "category_id": "65f1a1000000000000000002",
+      "title": "Concepts of Physics (Vol 1 & 2)",
+      "author_or_publisher": "Dr. H.C. Verma",
+      "author": "Dr. H.C. Verma",
+      "condition": "LIKE NEW",
+      "cond": "LIKE NEW",
+      "original_price": 395,
+      "orig": 395,
+      "expected_price": 210,
+      "price": 210,
+      "rating": "4.8★",
+      "reviews": 214,
+      "color": "bg-sky-800",
+      "disc": "47% OFF",
+      "image_front_url": "https://images.unsplash.com/photo-1532012197267-da84d127e765?w=600",
+      "status": "ACTIVE",
+      "createdAt": "2026-03-01T10:15:00.000Z",
+      "updatedAt": "2026-03-01T10:15:00.000Z"
+    },
+    {
+      "_id": "65f1a4000000000000000004",
+      "category_id": "65f1a1000000000000000003",
+      "title": "The Alchemist",
+      "author_or_publisher": "Paulo Coelho",
+      "author": "Paulo Coelho",
+      "condition": "GOOD",
+      "cond": "GOOD",
+      "original_price": 399,
+      "orig": 399,
+      "expected_price": 179,
+      "price": 179,
+      "rating": "4.3★",
+      "reviews": 761,
+      "color": "bg-amber-800",
+      "disc": "55% OFF",
+      "image_front_url": "https://images.unsplash.com/photo-1544947950-fa07a98d237f?w=600",
+      "status": "ACTIVE",
+      "createdAt": "2026-03-01T10:15:00.000Z",
+      "updatedAt": "2026-03-01T10:15:00.000Z"
+    }
+  ],
+  "book_filters_mapping": [
+    {
+      "_id": "65f1a5000000000000000001",
+      "book_id": "65f1a4000000000000000001",
+      "filter_option_id": "65f1a3000000000000000001",
+      "description": "NCERT Mathematics 10 -> CBSE",
+      "createdAt": "2026-03-01T10:20:00.000Z",
+      "updatedAt": "2026-03-01T10:20:00.000Z"
+    },
+    {
+      "_id": "65f1a5000000000000000002",
+      "book_id": "65f1a4000000000000000001",
+      "filter_option_id": "65f1a3000000000000000003",
+      "description": "NCERT Mathematics 10 -> Class 10",
+      "createdAt": "2026-03-01T10:20:00.000Z",
+      "updatedAt": "2026-03-01T10:20:00.000Z"
+    },
+    {
+      "_id": "65f1a5000000000000000003",
+      "book_id": "65f1a4000000000000000001",
+      "filter_option_id": "65f1a3000000000000000005",
+      "description": "NCERT Mathematics 10 -> Like New",
+      "createdAt": "2026-03-01T10:20:00.000Z",
+      "updatedAt": "2026-03-01T10:20:00.000Z"
+    },
+    {
+      "_id": "65f1a5000000000000000004",
+      "book_id": "65f1a4000000000000000002",
+      "filter_option_id": "65f1a3000000000000000001",
+      "description": "Physics NCERT 12 -> CBSE",
+      "createdAt": "2026-03-01T10:20:00.000Z",
+      "updatedAt": "2026-03-01T10:20:00.000Z"
+    },
+    {
+      "_id": "65f1a5000000000000000005",
+      "book_id": "65f1a4000000000000000002",
+      "filter_option_id": "65f1a3000000000000000004",
+      "description": "Physics NCERT 12 -> Class 12",
+      "createdAt": "2026-03-01T10:20:00.000Z",
+      "updatedAt": "2026-03-01T10:20:00.000Z"
+    },
+    {
+      "_id": "65f1a5000000000000000006",
+      "book_id": "65f1a4000000000000000002",
+      "filter_option_id": "65f1a3000000000000000006",
+      "description": "Physics NCERT 12 -> Good",
+      "createdAt": "2026-03-01T10:20:00.000Z",
+      "updatedAt": "2026-03-01T10:20:00.000Z"
+    },
+    {
+      "_id": "65f1a5000000000000000007",
+      "book_id": "65f1a4000000000000000003",
+      "filter_option_id": "65f1a3000000000000000007",
+      "description": "Concepts of Physics -> JEE Mains & Advanced",
+      "createdAt": "2026-03-01T10:20:00.000Z",
+      "updatedAt": "2026-03-01T10:20:00.000Z"
+    },
+    {
+      "_id": "65f1a5000000000000000008",
+      "book_id": "65f1a4000000000000000003",
+      "filter_option_id": "65f1a3000000000000000005",
+      "description": "Concepts of Physics -> Like New",
+      "createdAt": "2026-03-01T10:20:00.000Z",
+      "updatedAt": "2026-03-01T10:20:00.000Z"
+    }
+  ]
+}
