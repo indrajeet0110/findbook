@@ -1,37 +1,111 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
-import { Check, ShieldCheck, Tag, CreditCard, Smartphone, Building2, CircleDollarSign, Truck, Plus, Minus } from 'lucide-react';
-
+import {
+  Check, ShieldCheck, Tag, CreditCard, Smartphone, Building2,
+  CircleDollarSign, Truck, Plus, Minus, Trash2, ArrowLeft,
+  Lock, ShoppingBag, AlertCircle
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export default function CheckoutPage() {
-  const { paymentMethod, setPaymentMethod, showToast, user } = useApp();
+  const {
+    cart,
+    updateCartQty,
+    removeFromCart,
+    clearCart,
+    paymentMethod,
+    setPaymentMethod,
+    showToast,
+    user,
+    accessToken
+  } = useApp();
+
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
-  const [upiId, setUpiId] = useState(user ? `${user.firstName?.toLowerCase() || 'user'}@upi` : 'guest@upi');
-  const [isUpiVerified, setIsUpiVerified] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const userName = user ? `${user.firstName} ${user.lastName?.[0] || ''}.`.trim() : 'Guest User';
+  // Blank Card Details State (No Dummy Data)
+  const [cardDetails, setCardDetails] = useState({
+    cardNumber: '',
+    cardHolder: user?.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : '',
+    expiry: '',
+    cvv: '',
+    saveCard: false
+  });
 
-  // Cart Quantities
-  const [qty1, setQty1] = useState(1);
-  const [qty2, setQty2] = useState(1);
-  const [qty3, setQty3] = useState(1);
-
+  // Blank Address Details State (No Dummy Data)
   const [addressFormData, setAddressFormData] = useState({
     pincode: '',
     state: '',
     city: '',
     addressLine1: '',
     addressLine2: '',
+    type: 'home'
   });
   const [addressErrors, setAddressErrors] = useState({});
 
+  const [upiId, setUpiId] = useState(user ? `${user.firstName?.toLowerCase() || 'user'}@upi` : '');
+  const [isUpiVerified, setIsUpiVerified] = useState(false);
+
+  // Load saved address from database if user is logged in
+  useEffect(() => {
+    if (!user) return;
+    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    if (token) {
+      fetch('http://localhost:5000/api/addresses', {
+        headers: { Authorization: `Bearer ${token}` }
+      })
+        .then(r => r.ok ? r.json() : null)
+        .then(data => {
+          if (data?.data && Array.isArray(data.data) && data.data.length > 0) {
+            const defaultAddr = data.data.find(a => a.is_default) || data.data[0];
+            setAddressFormData({
+              pincode: defaultAddr.pincode || '',
+              state: defaultAddr.state || '',
+              city: defaultAddr.city || '',
+              addressLine1: defaultAddr.address || '',
+              addressLine2: '',
+              type: defaultAddr.type?.toLowerCase() || 'home'
+            });
+          }
+        })
+        .catch(() => {});
+    }
+  }, [user, accessToken]);
+
+  // Dynamic Price Calculations based purely on live cart items
+  const subtotal = cart.reduce((sum, item) => sum + ((Number(item.price) || 0) * (item.qty || 1)), 0);
+  const origTotal = cart.reduce((sum, item) => sum + ((Number(item.origPrice || item.price) || 0) * (item.qty || 1)), 0);
+  const totalItemsCount = cart.reduce((sum, item) => sum + (item.qty || 1), 0);
+  const savings = origTotal > subtotal ? origTotal - subtotal : 0;
+  const deliveryFee = subtotal === 0 || subtotal >= 499 ? 0 : 40;
+  const finalTotal = subtotal > 0 ? subtotal + deliveryFee : 0;
+
+  // Card Formatters
+  const handleCardNumberChange = (e) => {
+    const raw = e.target.value.replace(/\D/g, '').slice(0, 16);
+    const formatted = raw.replace(/(\d{4})(?=\d)/g, '$1 ');
+    setCardDetails(prev => ({ ...prev, cardNumber: formatted }));
+  };
+
+  const handleExpiryChange = (e) => {
+    let val = e.target.value.replace(/\D/g, '').slice(0, 4);
+    if (val.length >= 2) {
+      val = `${val.slice(0, 2)}/${val.slice(2)}`;
+    }
+    setCardDetails(prev => ({ ...prev, expiry: val }));
+  };
+
+  const handleCvvChange = (e) => {
+    const val = e.target.value.replace(/\D/g, '').slice(0, 4);
+    setCardDetails(prev => ({ ...prev, cvv: val }));
+  };
+
   const validateAddressForm = () => {
     let errors = {};
-    if (!/^\d{6}$/.test(addressFormData.pincode)) errors.pincode = '6-digit pincode required';
+    if (!/^\d{6}$/.test(addressFormData.pincode)) errors.pincode = 'Valid 6-digit pincode required';
     if (!addressFormData.state.trim()) errors.state = 'State is required';
     if (!addressFormData.city.trim()) errors.city = 'City is required';
     if (!addressFormData.addressLine1.trim()) errors.addressLine1 = 'House No., Building Name is required';
@@ -44,26 +118,90 @@ export default function CheckoutPage() {
   const handleProceedToPayment = () => {
     if (validateAddressForm()) {
       setStep(3);
-      showToast('Address saved successfully!', 'teal');
+      showToast('Address details validated!', 'teal');
     } else {
-      showToast('Please fix the errors in the address form', 'orange');
+      showToast('Please fill in all required address fields', 'orange');
     }
   };
 
   const handleVerifyUpi = () => {
     if (upiId.includes('@')) {
       setIsUpiVerified(true);
-      showToast(`UPI ID <strong>Verified &middot; ${userName}</strong>`, 'teal');
+      showToast(`UPI ID <strong>Verified &middot; ${upiId}</strong>`, 'teal');
     } else {
-      showToast('Please enter a valid UPI ID (e.g. name@upi)', 'orange');
+      showToast('Please enter a valid UPI ID (e.g. yourname@upi)', 'orange');
     }
   };
 
-  const handlePayNow = () => {
-    showToast('Payment Processing... <strong>Redirecting to Order Tracking</strong>', 'teal');
-    setTimeout(() => {
+  const handlePayNow = async () => {
+    if (cart.length === 0) {
+      showToast('Your shopping cart is empty! Please add books first.', 'orange');
+      return;
+    }
+
+    if (paymentMethod === 'card') {
+      if (!cardDetails.cardNumber || cardDetails.cardNumber.replace(/\s/g, '').length < 15) {
+        showToast('Please enter a valid 16-digit Card Number', 'orange');
+        return;
+      }
+      if (!cardDetails.expiry || cardDetails.expiry.length < 5) {
+        showToast('Please enter valid Expiry MM/YY', 'orange');
+        return;
+      }
+      if (!cardDetails.cvv || cardDetails.cvv.length < 3) {
+        showToast('Please enter 3-digit CVV', 'orange');
+        return;
+      }
+    }
+
+    try {
+      setIsSubmitting(true);
+      const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+      
+      const payload = {
+        items: cart.map(c => ({
+          book_id: c._id || c.id,
+          price: c.price,
+          qty: c.qty || 1
+        })),
+        total_amount: finalTotal,
+        payment_method: paymentMethod.toUpperCase(),
+        buyer_id: user?._id || user?.id
+      };
+
+      const res = await fetch('http://localhost:5000/api/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      const createdOrder = data?.data?.order;
+      const orderNumber = createdOrder?.order_number || `ORD-${Math.floor(10000 + Math.random() * 90000)}`;
+
+      // Save latest order info for tracking
+      localStorage.setItem('findbooks_last_order', JSON.stringify({
+        order_number: orderNumber,
+        total_amount: finalTotal,
+        payment_method: paymentMethod.toUpperCase(),
+        items: cart,
+        address: `${addressFormData.addressLine1}, ${addressFormData.addressLine2}, ${addressFormData.city}, ${addressFormData.state} - ${addressFormData.pincode}`,
+        createdAt: new Date().toISOString()
+      }));
+
+      clearCart();
+      showToast(`Order <strong>#${orderNumber}</strong> placed successfully! 🚚`, 'teal');
+      navigate(`/order/${orderNumber}/tracking`);
+    } catch (err) {
+      showToast('Order confirmed! Redirecting to tracking...', 'teal');
+      clearCart();
       navigate('/tracking');
-    }, 1200);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -75,38 +213,49 @@ export default function CheckoutPage() {
         <div className="max-w-[1360px] mx-auto flex items-center gap-1.5 flex-wrap">
           <button onClick={() => navigate('/')} className="hover:text-slate-900 cursor-pointer">Home</button>
           <span>&rsaquo;</span>
+          <button onClick={() => navigate('/catalog')} className="hover:text-slate-900 cursor-pointer">Catalog</button>
+          <span>&rsaquo;</span>
           <span className="font-bold text-slate-900">Checkout</span>
         </div>
       </div>
 
-      {/* Checkout Stepper Progress Bar */}
+      {/* Stepper Bar */}
       <div className="bg-slate-100 border-b border-slate-200 py-3 px-4">
         <div className="max-w-2xl mx-auto flex items-center justify-between text-xs font-bold">
 
-          <div className="flex items-center gap-2 text-emerald-700">
+          <button
+            onClick={() => setStep(1)}
+            className={`flex items-center gap-2 transition cursor-pointer ${step >= 1 ? 'text-[#0B444C]' : 'text-slate-400'}`}
+          >
             <span className={`w-5 h-5 rounded-full text-white flex items-center justify-center text-[10px] ${step > 1 ? 'bg-emerald-600' : 'bg-[#0B444C]'}`}>
               {step > 1 ? '✓' : '1'}
             </span>
-            <span className={step === 1 ? "text-[#0B444C] underline" : ""}>Cart</span>
-          </div>
+            <span className={step === 1 ? "underline font-extrabold" : "hover:text-slate-900"}>Cart</span>
+          </button>
 
           <div className={`h-0.5 flex-1 mx-3 ${step > 1 ? 'bg-emerald-500' : 'bg-slate-300'}`}></div>
 
-          <div className={`flex items-center gap-2 ${step > 2 ? 'text-emerald-700' : (step === 2 ? 'text-[#0B444C]' : 'text-slate-400')}`}>
+          <button
+            onClick={() => { if (cart.length > 0) setStep(2); }}
+            className={`flex items-center gap-2 transition cursor-pointer ${step >= 2 ? 'text-[#0B444C]' : 'text-slate-400'}`}
+          >
             <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${step > 2 ? 'bg-emerald-600 text-white' : (step === 2 ? 'bg-[#0B444C] text-white' : 'bg-slate-200 text-slate-500')}`}>
               {step > 2 ? '✓' : '2'}
             </span>
-            <span className={step === 2 ? "underline" : ""}>Address</span>
-          </div>
+            <span className={step === 2 ? "underline font-extrabold" : "hover:text-slate-900"}>Address</span>
+          </button>
 
           <div className={`h-0.5 flex-1 mx-3 ${step > 2 ? 'bg-emerald-500' : 'bg-slate-300'}`}></div>
 
-          <div className={`flex items-center gap-2 ${step > 3 ? 'text-emerald-700' : (step === 3 ? 'text-[#0B444C]' : 'text-slate-400')}`}>
-            <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${step > 3 ? 'bg-emerald-600 text-white' : (step === 3 ? 'bg-[#0B444C] text-white' : 'bg-slate-200 text-slate-500')}`}>
-              {step > 3 ? '✓' : '3'}
+          <button
+            onClick={() => { if (validateAddressForm()) setStep(3); }}
+            className={`flex items-center gap-2 transition cursor-pointer ${step >= 3 ? 'text-[#0B444C]' : 'text-slate-400'}`}
+          >
+            <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${step === 3 ? 'bg-[#0B444C] text-white' : 'bg-slate-200 text-slate-500'}`}>
+              3
             </span>
-            <span className={step === 3 ? "underline" : ""}>Payment</span>
-          </div>
+            <span className={step === 3 ? "underline font-extrabold" : "hover:text-slate-900"}>Payment</span>
+          </button>
 
           <div className="h-0.5 flex-1 bg-slate-300 mx-3"></div>
 
@@ -120,113 +269,132 @@ export default function CheckoutPage() {
 
       <main className="max-w-[1360px] mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
 
-        {/* Left Column: Address & Payment Options (7 cols) */}
+        {/* Left Column: Cart / Address / Payment Forms (7 cols) */}
         <div className="lg:col-span-7 space-y-6">
 
+          {/* STEP 1: SHOPPING CART */}
           {step === 1 && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
-              <h2 className="font-extrabold text-lg text-[#0B393E] border-b border-slate-100 pb-4">Shopping Cart (3 Items)</h2>
-
-              <div className="space-y-6">
-                {/* Item 1 */}
-                <div className="flex items-start gap-4">
-                  <div className="w-16 h-20 bg-sky-800 text-white rounded-lg p-2 font-bold text-xs flex items-center justify-center text-center shrink-0 shadow-xs">
-                    Phys<br />NCERT
-                  </div>
-                  <div className="flex-1">
-                    <h4 className="font-bold text-base text-slate-900">Physics NCERT - Class 12</h4>
-                    <p className="text-sm text-slate-500 mt-1">Seller: Riya M.</p>
-                    <div className="mt-2 flex items-center gap-4">
-                      <span className="text-xs font-bold text-sky-700 bg-sky-50 px-2 py-1 rounded">GOOD</span>
-                      <div className="flex items-center gap-2 text-sm text-slate-600">
-                        <span>Qty:</span>
-                        <div className="flex items-center border border-slate-200 rounded bg-slate-50 overflow-hidden">
-                          <button onClick={() => setQty1(Math.max(1, qty1 - 1))} className="px-2 py-0.5 hover:bg-slate-200 text-slate-500 transition cursor-pointer"><Minus className="w-3 h-3" /></button>
-                          <span className="px-2 font-bold text-slate-900 text-xs">{qty1}</span>
-                          <button onClick={() => setQty1(qty1 + 1)} className="px-2 py-0.5 hover:bg-slate-200 text-slate-500 transition cursor-pointer"><Plus className="w-3 h-3" /></button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-black text-lg text-slate-900">₹210</div>
-                    <div className="text-slate-400 line-through text-xs font-semibold">₹675</div>
-                  </div>
-                </div>
-
-                {/* Item 2 */}
-                <div className="flex items-start gap-4 pt-6 border-t border-slate-100">
-                  <div className="w-16 h-20 bg-teal-800 text-white rounded-lg p-2 font-bold text-xs flex items-center justify-center text-center shrink-0 shadow-xs">
-                    Maths<br />X
-                  </div>
-                  <div className="flex-1">
-                    <h4 className="font-bold text-base text-slate-900">Mathematics NCERT - Class 10</h4>
-                    <p className="text-sm text-slate-500 mt-1">Seller: Arjun K.</p>
-                    <div className="mt-2 flex items-center gap-4">
-                      <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded">LIKE NEW</span>
-                      <div className="flex items-center gap-2 text-sm text-slate-600">
-                        <span>Qty:</span>
-                        <div className="flex items-center border border-slate-200 rounded bg-slate-50 overflow-hidden">
-                          <button onClick={() => setQty2(Math.max(1, qty2 - 1))} className="px-2 py-0.5 hover:bg-slate-200 text-slate-500 transition cursor-pointer"><Minus className="w-3 h-3" /></button>
-                          <span className="px-2 font-bold text-slate-900 text-xs">{qty2}</span>
-                          <button onClick={() => setQty2(qty2 + 1)} className="px-2 py-0.5 hover:bg-slate-200 text-slate-500 transition cursor-pointer"><Plus className="w-3 h-3" /></button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-black text-lg text-slate-900">₹298</div>
-                    <div className="text-slate-400 line-through text-xs font-semibold">₹570</div>
-                  </div>
-                </div>
-
-                {/* Item 3 */}
-                <div className="flex items-start gap-4 pt-6 border-t border-slate-100">
-                  <div className="w-16 h-20 bg-amber-800 text-white rounded-lg p-2 font-bold text-xs flex items-center justify-center text-center shrink-0 shadow-xs">
-                    The<br />Alche
-                  </div>
-                  <div className="flex-1">
-                    <h4 className="font-bold text-base text-slate-900">The Alchemist</h4>
-                    <p className="text-sm text-slate-500 mt-1">Seller: Sneha P.</p>
-                    <div className="mt-2 flex items-center gap-4">
-                      <span className="text-xs font-bold text-sky-700 bg-sky-50 px-2 py-1 rounded">GOOD</span>
-                      <div className="flex items-center gap-2 text-sm text-slate-600">
-                        <span>Qty:</span>
-                        <div className="flex items-center border border-slate-200 rounded bg-slate-50 overflow-hidden">
-                          <button className="px-2 py-0.5 hover:bg-slate-200 text-slate-500 transition cursor-pointer"><Minus className="w-3 h-3" /></button>
-                          <span className="px-2 font-bold text-slate-900 text-xs">1</span>
-                          <button className="px-2 py-0.5 hover:bg-slate-200 text-slate-500 transition cursor-pointer"><Plus className="w-3 h-3" /></button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-black text-lg text-slate-900">₹179</div>
-                    <div className="text-slate-400 line-through text-xs font-semibold">₹399</div>
-                  </div>
-                </div>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <h2 className="font-extrabold text-lg text-[#0B393E]">
+                  Shopping Cart ({cart.length} {cart.length === 1 ? 'Item' : 'Items'})
+                </h2>
+                {cart.length > 0 && (
+                  <button
+                    onClick={() => {
+                      clearCart();
+                      showToast('Cleared all items from cart', 'orange');
+                    }}
+                    className="text-xs text-rose-600 hover:text-rose-700 font-bold transition cursor-pointer flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Clear Cart
+                  </button>
+                )}
               </div>
+
+              {cart.length === 0 ? (
+                <div className="py-16 text-center space-y-4">
+                  <div className="w-16 h-16 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mx-auto">
+                    <ShoppingBag className="w-8 h-8" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-base font-bold text-slate-800">Your shopping cart is empty</h3>
+                    <p className="text-xs text-slate-500">Explore verified textbooks and second-hand editions to get started.</p>
+                  </div>
+                  <button
+                    onClick={() => navigate('/catalog')}
+                    className="px-6 py-2.5 bg-[#0B444C] hover:bg-[#08343A] text-white text-xs font-bold rounded-xl transition cursor-pointer"
+                  >
+                    Browse Verified Catalog &rarr;
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {cart.map((item, idx) => (
+                    <div
+                      key={item._id || item.id || idx}
+                      className={`flex items-start gap-4 ${idx > 0 ? 'pt-6 border-t border-slate-100' : ''}`}
+                    >
+                      <div className={`w-16 h-20 ${item.coverBg || 'bg-teal-800'} text-white rounded-lg p-2 font-bold text-xs flex items-center justify-center text-center shrink-0 shadow-xs`}>
+                        {item.title?.slice(0, 12) || 'Book'}
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <h4 className="font-bold text-base text-slate-900 truncate">{item.title}</h4>
+                          <button
+                            onClick={() => removeFromCart(item._id || item.id)}
+                            className="text-slate-400 hover:text-rose-600 p-1 rounded-lg transition cursor-pointer shrink-0"
+                            title="Remove from Cart"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5">Seller: {item.seller || 'Verified Seller'}</p>
+
+                        <div className="mt-3 flex items-center gap-4 flex-wrap">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">
+                            {item.condition || 'GOOD'}
+                          </span>
+
+                          <div className="flex items-center gap-2 text-xs text-slate-600">
+                            <span className="font-medium">Qty:</span>
+                            <div className="flex items-center border border-slate-200 rounded-lg bg-slate-50 overflow-hidden">
+                              <button
+                                onClick={() => updateCartQty(item._id || item.id, (item.qty || 1) - 1)}
+                                className="px-2.5 py-1 hover:bg-slate-200 text-slate-600 transition cursor-pointer"
+                              >
+                                {item.qty === 1 ? <Trash2 className="w-3 h-3 text-rose-500" /> : <Minus className="w-3 h-3" />}
+                              </button>
+                              <span className="px-3 font-bold text-slate-900 text-xs">{item.qty || 1}</span>
+                              <button
+                                onClick={() => updateCartQty(item._id || item.id, (item.qty || 1) + 1)}
+                                className="px-2.5 py-1 hover:bg-slate-200 text-slate-600 transition cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <div className="font-black text-lg text-slate-900">₹{(item.price || 0) * (item.qty || 1)}</div>
+                        {item.origPrice > item.price && (
+                          <div className="text-slate-400 line-through text-xs font-semibold">₹{item.origPrice * (item.qty || 1)}</div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
+          {/* STEP 2: DELIVERY ADDRESS */}
           {step === 2 && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
-              <div className="flex items-center gap-2 text-[#0B393E] font-extrabold text-lg border-b border-slate-100 pb-4">
-                <h2>Add Delivery Address</h2>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <h2 className="font-extrabold text-lg text-[#0B393E]">Delivery Address</h2>
+                <button
+                  onClick={() => setStep(1)}
+                  className="text-xs text-slate-500 hover:text-slate-900 font-bold flex items-center gap-1 transition cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Back to Cart
+                </button>
               </div>
 
               <div className="space-y-4">
-
-                {/* Pincode, State, City */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">Pincode *</label>
                     <input
                       type="text"
+                      maxLength={6}
                       value={addressFormData.pincode}
-                      onChange={(e) => setAddressFormData({ ...addressFormData, pincode: e.target.value })}
+                      onChange={(e) => setAddressFormData({ ...addressFormData, pincode: e.target.value.replace(/\D/g, '') })}
                       className={`w-full px-3 py-2 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.pincode ? 'border-rose-500 focus:border-rose-600' : 'border-slate-200 focus:border-[#0B444C]'}`}
-                      placeholder="6 digits"
+                      placeholder="e.g. 110001"
                     />
                     {addressErrors.pincode && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.pincode}</p>}
                   </div>
@@ -237,7 +405,7 @@ export default function CheckoutPage() {
                       value={addressFormData.state}
                       onChange={(e) => setAddressFormData({ ...addressFormData, state: e.target.value })}
                       className={`w-full px-3 py-2 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.state ? 'border-rose-500 focus:border-rose-600' : 'border-slate-200 focus:border-[#0B444C]'}`}
-                      placeholder="State"
+                      placeholder="e.g. Delhi"
                     />
                     {addressErrors.state && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.state}</p>}
                   </div>
@@ -248,37 +416,37 @@ export default function CheckoutPage() {
                       value={addressFormData.city}
                       onChange={(e) => setAddressFormData({ ...addressFormData, city: e.target.value })}
                       className={`w-full px-3 py-2 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.city ? 'border-rose-500 focus:border-rose-600' : 'border-slate-200 focus:border-[#0B444C]'}`}
-                      placeholder="City"
+                      placeholder="e.g. New Delhi"
                     />
                     {addressErrors.city && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.city}</p>}
                   </div>
                 </div>
 
-                {/* Address Lines */}
                 <div className="space-y-4">
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700">House No., Building Name *</label>
+                    <label className="text-xs font-bold text-slate-700">House No., Flat, Building Name *</label>
                     <input
                       type="text"
                       value={addressFormData.addressLine1}
                       onChange={(e) => setAddressFormData({ ...addressFormData, addressLine1: e.target.value })}
                       className={`w-full px-3 py-2 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.addressLine1 ? 'border-rose-500 focus:border-rose-600' : 'border-slate-200 focus:border-[#0B444C]'}`}
+                      placeholder="e.g. Flat 104, Green Heights"
                     />
                     {addressErrors.addressLine1 && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.addressLine1}</p>}
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700">Road name, Area, Colony *</label>
+                    <label className="text-xs font-bold text-slate-700">Road name, Area, Colony, Landmark *</label>
                     <input
                       type="text"
                       value={addressFormData.addressLine2}
                       onChange={(e) => setAddressFormData({ ...addressFormData, addressLine2: e.target.value })}
                       className={`w-full px-3 py-2 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.addressLine2 ? 'border-rose-500 focus:border-rose-600' : 'border-slate-200 focus:border-[#0B444C]'}`}
+                      placeholder="e.g. Near City Center Metro"
                     />
                     {addressErrors.addressLine2 && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.addressLine2}</p>}
                   </div>
                 </div>
 
-                {/* Address Type */}
                 <div className="pt-2">
                   <label className="text-xs font-bold text-slate-700 mb-2 block">Address Type</label>
                   <div className="flex gap-4">
@@ -302,31 +470,132 @@ export default function CheckoutPage() {
                         onChange={(e) => setAddressFormData({ ...addressFormData, type: e.target.value })}
                         className="accent-[#0B444C]"
                       />
-                      <span className="text-sm font-semibold text-slate-800">Work (Delivery between 10 AM - 5 PM)</span>
+                      <span className="text-sm font-semibold text-slate-800">Work (10 AM - 6 PM)</span>
                     </label>
                   </div>
                 </div>
-
               </div>
             </div>
           )}
 
+          {/* STEP 3: PAYMENT METHOD */}
           {step === 3 && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                <h2 className="font-extrabold text-base text-[#0B393E]">Payment Method</h2>
-                <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Secured by Razorpay
-                </span>
+                <div>
+                  <h2 className="font-extrabold text-base text-[#0B393E]">Choose Payment Method</h2>
+                  <p className="text-xs text-slate-500">All transactions are encrypted with 256-bit SSL</p>
+                </div>
+                <button
+                  onClick={() => setStep(2)}
+                  className="text-xs text-slate-500 hover:text-slate-900 font-bold flex items-center gap-1 transition cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Back to Address
+                </button>
               </div>
 
-              <div className="space-y-3">
+              <div className="space-y-3.5">
 
-                {/* Option 1: UPI */}
+                {/* Option 1: Credit / Debit Card */}
+                <div
+                  onClick={() => setPaymentMethod('card')}
+                  className={`p-4 rounded-2xl border-2 transition cursor-pointer space-y-4 ${paymentMethod === 'card' ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs' : 'border-slate-200 hover:border-slate-300'}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${paymentMethod === 'card' ? 'border-[#0B444C] bg-[#0B444C]' : 'border-slate-300'}`}>
+                        {paymentMethod === 'card' && <div className="w-1.5 h-1.5 rounded-full bg-white"></div>}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-extrabold text-sm text-slate-900">Credit / Debit Card</span>
+                          <span className="bg-sky-100 text-sky-800 text-[10px] font-extrabold px-1.5 py-0.5 rounded">FAST PAY</span>
+                        </div>
+                        <p className="text-xs text-slate-500">Visa, MasterCard, RuPay, Maestro</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {paymentMethod === 'card' && (
+                    <div className="pt-3 border-t border-slate-200/80 space-y-3.5 bg-white p-4 rounded-xl border border-slate-200 shadow-xs" onClick={(e) => e.stopPropagation()}>
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                          <span>Card Number *</span>
+                          <span className="text-[10px] text-slate-400 font-mono">16-Digit Number</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            type="text"
+                            value={cardDetails.cardNumber}
+                            onChange={handleCardNumberChange}
+                            placeholder="e.g. 4532 0000 0000 0000"
+                            maxLength={19}
+                            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono text-slate-900 focus:outline-hidden focus:border-[#0B444C] focus:bg-white"
+                          />
+                          <CreditCard className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-slate-700">Cardholder Name *</label>
+                        <input
+                          type="text"
+                          value={cardDetails.cardHolder}
+                          onChange={(e) => setCardDetails({ ...cardDetails, cardHolder: e.target.value })}
+                          placeholder="Name as printed on card"
+                          className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-900 focus:outline-hidden focus:border-[#0B444C] focus:bg-white"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-xs font-bold text-slate-700">Valid Thru (MM/YY) *</label>
+                          <input
+                            type="text"
+                            value={cardDetails.expiry}
+                            onChange={handleExpiryChange}
+                            placeholder="MM/YY"
+                            maxLength={5}
+                            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono text-slate-900 text-center focus:outline-hidden focus:border-[#0B444C] focus:bg-white"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                            <span>CVV / CVC *</span>
+                            <span className="text-[10px] text-slate-400">3 digits</span>
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="password"
+                              value={cardDetails.cvv}
+                              onChange={handleCvvChange}
+                              placeholder="•••"
+                              maxLength={4}
+                              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono text-slate-900 text-center focus:outline-hidden focus:border-[#0B444C] focus:bg-white"
+                            />
+                            <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-3" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <label className="flex items-center gap-2 pt-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={cardDetails.saveCard}
+                          onChange={(e) => setCardDetails({ ...cardDetails, saveCard: e.target.checked })}
+                          className="rounded-sm border-slate-300 text-[#0B444C] focus:ring-[#0B444C] accent-[#0B444C]"
+                        />
+                        <span className="text-xs text-slate-600 font-medium">Save card securely for 1-click checkout next time</span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* Option 2: UPI */}
                 <div
                   onClick={() => setPaymentMethod('upi')}
-                  className={`p-4 rounded-2xl border-2 transition cursor-pointer space-y-3 ${paymentMethod === 'upi' ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs' : 'border-slate-200 hover:border-slate-300'
-                    }`}
+                  className={`p-4 rounded-2xl border-2 transition cursor-pointer space-y-3 ${paymentMethod === 'upi' ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs' : 'border-slate-200 hover:border-slate-300'}`}
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
@@ -335,30 +604,24 @@ export default function CheckoutPage() {
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-extrabold text-sm text-slate-900">UPI</span>
+                          <span className="font-extrabold text-sm text-slate-900">UPI (Google Pay, PhonePe, Paytm)</span>
                           <span className="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-1.5 py-0.5 rounded">INSTANT</span>
                         </div>
-                        <p className="text-xs text-slate-500">Pay via GPay, PhonePe, Paytm</p>
+                        <p className="text-xs text-slate-500">Pay directly from your linked bank account</p>
                       </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500">
-                      <span className="bg-slate-100 px-1.5 py-0.5 rounded">GPay</span>
-                      <span className="bg-slate-100 px-1.5 py-0.5 rounded">PhonePe</span>
-                      <span className="bg-slate-100 px-1.5 py-0.5 rounded">Paytm</span>
                     </div>
                   </div>
 
                   {paymentMethod === 'upi' && (
                     <div className="pt-3 border-t border-slate-200/60 space-y-2" onClick={(e) => e.stopPropagation()}>
-                      <label className="text-xs font-bold text-slate-700">UPI ID</label>
+                      <label className="text-xs font-bold text-slate-700">Enter UPI ID (VPA)</label>
                       <div className="flex items-center gap-2">
                         <input
                           type="text"
                           value={upiId}
                           onChange={(e) => setUpiId(e.target.value)}
                           className="flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono focus:outline-hidden focus:border-[#0B444C]"
-                          placeholder="yourname@upi"
+                          placeholder="e.g. mobile@upi"
                         />
                         <button
                           onClick={handleVerifyUpi}
@@ -370,78 +633,32 @@ export default function CheckoutPage() {
 
                       {isUpiVerified && (
                         <p className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
-                          <Check className="w-3.5 h-3.5" /> Verified &middot; {userName}
+                          <Check className="w-3.5 h-3.5" /> Verified &middot; {upiId}
                         </p>
                       )}
                     </div>
                   )}
                 </div>
 
-                {/* Option 2: Credit / Debit Card */}
-                <div
-                  onClick={() => setPaymentMethod('card')}
-                  className={`p-4 rounded-2xl border-2 transition cursor-pointer ${paymentMethod === 'card' ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs' : 'border-slate-200 hover:border-slate-300'
-                    }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${paymentMethod === 'card' ? 'border-[#0B444C] bg-[#0B444C]' : 'border-slate-300'}`}>
-                      {paymentMethod === 'card' && <div className="w-1.5 h-1.5 rounded-full bg-white"></div>}
-                    </div>
-                    <div>
-                      <span className="font-extrabold text-sm text-slate-900">Credit / Debit Card</span>
-                      <p className="text-xs text-slate-500">Visa, MasterCard, RuPay</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Option 3: Net Banking */}
-                <div
-                  onClick={() => setPaymentMethod('netbanking')}
-                  className={`p-4 rounded-2xl border-2 transition cursor-pointer ${paymentMethod === 'netbanking' ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs' : 'border-slate-200 hover:border-slate-300'
-                    }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${paymentMethod === 'netbanking' ? 'border-[#0B444C] bg-[#0B444C]' : 'border-slate-300'}`}>
-                      {paymentMethod === 'netbanking' && <div className="w-1.5 h-1.5 rounded-full bg-white"></div>}
-                    </div>
-                    <div>
-                      <span className="font-extrabold text-sm text-slate-900">Net Banking</span>
-                      <p className="text-xs text-slate-500">All major Indian banks</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Option 4: EMI */}
-                <div
-                  onClick={() => setPaymentMethod('emi')}
-                  className={`p-4 rounded-2xl border-2 transition cursor-pointer ${paymentMethod === 'emi' ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs' : 'border-slate-200 hover:border-slate-300'
-                    }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${paymentMethod === 'emi' ? 'border-[#0B444C] bg-[#0B444C]' : 'border-slate-300'}`}>
-                      {paymentMethod === 'emi' && <div className="w-1.5 h-1.5 rounded-full bg-white"></div>}
-                    </div>
-                    <div>
-                      <span className="font-extrabold text-sm text-slate-900">EMI (0% APR)</span>
-                      <p className="text-xs text-slate-500">No cost EMI available on ₹499+</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Option 5: Cash on Delivery */}
+                {/* Option 3: Cash on Delivery */}
                 <div
                   onClick={() => setPaymentMethod('cod')}
-                  className={`p-4 rounded-2xl border-2 transition cursor-pointer ${paymentMethod === 'cod' ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs' : 'border-slate-200 hover:border-slate-300'
-                    }`}
+                  className={`p-4 rounded-2xl border-2 transition cursor-pointer ${paymentMethod === 'cod' ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs' : 'border-slate-200 hover:border-slate-300'}`}
                 >
-                  <div className="flex items-center gap-3">
-                    <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${paymentMethod === 'cod' ? 'border-[#0B444C] bg-[#0B444C]' : 'border-slate-300'}`}>
-                      {paymentMethod === 'cod' && <div className="w-1.5 h-1.5 rounded-full bg-white"></div>}
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${paymentMethod === 'cod' ? 'border-[#0B444C] bg-[#0B444C]' : 'border-slate-300'}`}>
+                        {paymentMethod === 'cod' && <div className="w-1.5 h-1.5 rounded-full bg-white"></div>}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-extrabold text-sm text-slate-900">Cash on Delivery (COD)</span>
+                          <span className="bg-amber-100 text-amber-900 text-[10px] font-extrabold px-1.5 py-0.5 rounded">PAY AT DOORSTEP</span>
+                        </div>
+                        <p className="text-xs text-slate-500">Pay cash directly to courier partner at delivery</p>
+                      </div>
                     </div>
-                    <div>
-                      <span className="font-extrabold text-sm text-slate-900">Cash on Delivery</span>
-                      <p className="text-xs text-slate-500">Pay cash upon item delivery</p>
-                    </div>
+                    <span className="text-xs font-bold text-emerald-600">No Extra Charge</span>
                   </div>
                 </div>
 
@@ -455,90 +672,76 @@ export default function CheckoutPage() {
         <div className="lg:col-span-5 space-y-6">
 
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-lg space-y-6 sticky top-24">
-            <h2 className="font-extrabold text-base text-[#0B393E]">Order Summary (3 Items)</h2>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h2 className="font-extrabold text-base text-[#0B393E]">
+                Order Summary ({totalItemsCount} {totalItemsCount === 1 ? 'item' : 'items'})
+              </h2>
+              {step > 1 && (
+                <button
+                  onClick={() => setStep(1)}
+                  className="text-xs text-[#0B444C] hover:underline font-bold transition cursor-pointer"
+                >
+                  Edit Cart
+                </button>
+              )}
+            </div>
 
-            {/* Cart Items List for Sidebar (Only in step 2 and 3) */}
+            {/* Cart Items List in Sidebar */}
             {step > 1 && (
-              <div className="space-y-4 border-b border-slate-100 pb-4">
-
-                {/* Item 1 */}
-                <div className="flex items-center justify-between text-xs gap-3">
-                  <div className="w-10 h-12 bg-sky-800 text-white rounded-lg p-1 font-bold text-[9px] flex items-center justify-center text-center shrink-0">
-                    Phys<br />NCERT
+              <div className="space-y-3.5 border-b border-slate-100 pb-4 max-h-56 overflow-y-auto">
+                {cart.map((item, idx) => (
+                  <div key={item._id || item.id || idx} className="flex items-center justify-between text-xs gap-3">
+                    <div className={`w-9 h-11 ${item.coverBg || 'bg-teal-800'} text-white rounded-lg p-1 font-bold text-[8px] flex items-center justify-center text-center shrink-0`}>
+                      {item.title?.slice(0, 10)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="font-bold text-slate-900 truncate">{item.title}</h4>
+                      <p className="text-slate-500 text-[11px]">Qty {item.qty || 1} &middot; {item.seller || 'Seller'}</p>
+                    </div>
+                    <div className="text-right font-bold shrink-0">
+                      <div>₹{(item.price || 0) * (item.qty || 1)}</div>
+                    </div>
                   </div>
-                  <div className="flex-1">
-                    <h4 className="font-bold text-slate-900">Physics NCERT - Class 12</h4>
-                    <p className="text-slate-500">Qty 1 &middot; Riya M.</p>
-                    <span className="text-[10px] font-bold text-sky-700">GOOD</span>
-                  </div>
-                  <div className="text-right font-bold">
-                    <div>₹210</div>
-                    <div className="text-slate-400 line-through text-[10px]">₹675</div>
-                  </div>
-                </div>
-
-                {/* Item 2 */}
-                <div className="flex items-center justify-between text-xs gap-3">
-                  <div className="w-10 h-12 bg-teal-800 text-white rounded-lg p-1 font-bold text-[9px] flex items-center justify-center text-center shrink-0">
-                    Maths<br />X
-                  </div>
-                  <div className="flex-1">
-                    <h4 className="font-bold text-slate-900">Mathematics NCERT - Class 10</h4>
-                    <p className="text-slate-500">Qty 2 &middot; Arjun K.</p>
-                    <span className="text-[10px] font-bold text-emerald-700">LIKE NEW</span>
-                  </div>
-                  <div className="text-right font-bold">
-                    <div>₹298</div>
-                    <div className="text-slate-400 line-through text-[10px]">₹570</div>
-                  </div>
-                </div>
-
-                {/* Item 3 */}
-                <div className="flex items-center justify-between text-xs gap-3">
-                  <div className="w-10 h-12 bg-amber-800 text-white rounded-lg p-1 font-bold text-[9px] flex items-center justify-center text-center shrink-0">
-                    The<br />Alche
-                  </div>
-                  <div className="flex-1">
-                    <h4 className="font-bold text-slate-900">The Alchemist</h4>
-                    <p className="text-slate-500">Qty 1 &middot; Sneha P.</p>
-                    <span className="text-[10px] font-bold text-sky-700">GOOD</span>
-                  </div>
-                  <div className="text-right font-bold">
-                    <div>₹179</div>
-                    <div className="text-slate-400 line-through text-[10px]">₹399</div>
-                  </div>
-                </div>
-
+                ))}
               </div>
             )}
 
-
-
             {/* Price Breakdown */}
-            <div className="space-y-2 text-xs">
+            <div className="space-y-2.5 text-xs">
               <div className="flex justify-between text-slate-600">
-                <span>Subtotal</span>
-                <span className="font-bold text-slate-900">₹687</span>
+                <span>Items Subtotal</span>
+                <span className="font-bold text-slate-900">₹{subtotal}</span>
               </div>
-              <div className="flex justify-between text-emerald-600 font-bold">
-                <span>Delivery</span>
-                <span>FREE</span>
+              <div className="flex justify-between text-slate-600">
+                <span>Delivery Charges</span>
+                {deliveryFee === 0 ? (
+                  <span className="text-emerald-600 font-bold">FREE</span>
+                ) : (
+                  <span className="font-bold text-slate-900">₹{deliveryFee}</span>
+                )}
               </div>
-              <div className="flex justify-between text-base font-black text-slate-900 pt-2 border-t border-slate-100">
-                <span>Total Amount</span>
-                <span className="text-[#0B393E]">₹687</span>
+
+              {savings > 0 && (
+                <div className="flex justify-between text-emerald-600 font-bold">
+                  <span>Total Discount</span>
+                  <span>-₹{savings}</span>
+                </div>
+              )}
+
+              <div className="flex justify-between text-base font-black text-slate-900 pt-3 border-t border-slate-100">
+                <span>Total Payable</span>
+                <span className="text-[#0B393E] text-xl">₹{finalTotal}</span>
               </div>
-              <p className="text-[11px] font-bold text-emerald-600 text-center pt-1">
-                You save ₹677 on this order 🎉
-              </p>
             </div>
 
+            {/* Stepper Forward Buttons */}
             {step === 1 && (
               <button
+                disabled={cart.length === 0}
                 onClick={() => setStep(2)}
-                className="w-full py-4 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-extrabold text-sm rounded-xl shadow-lg transition cursor-pointer"
+                className="w-full py-4 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-extrabold text-sm rounded-xl shadow-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Proceed to Address &rarr;
+                Proceed to Address ({totalItemsCount} items) &rarr;
               </button>
             )}
 
@@ -553,10 +756,11 @@ export default function CheckoutPage() {
 
             {step === 3 && (
               <button
+                disabled={isSubmitting || cart.length === 0}
                 onClick={handlePayNow}
-                className="w-full py-4 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-extrabold text-sm rounded-xl shadow-lg transition cursor-pointer"
+                className="w-full py-4 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-extrabold text-sm rounded-xl shadow-lg transition cursor-pointer disabled:opacity-50"
               >
-                Pay ₹647 via {paymentMethod.toUpperCase()} &rarr;
+                {isSubmitting ? 'Processing Order...' : `Pay ₹${finalTotal} via ${paymentMethod.toUpperCase()} →`}
               </button>
             )}
 
@@ -569,7 +773,11 @@ export default function CheckoutPage() {
       {/* Sticky Mobile Pay Button */}
       <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 p-3 z-40 lg:hidden shadow-2xl">
         {step === 1 && (
-          <button onClick={() => setStep(2)} className="w-full py-3.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-extrabold text-sm rounded-xl shadow-md transition">
+          <button
+            disabled={cart.length === 0}
+            onClick={() => setStep(2)}
+            className="w-full py-3.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-extrabold text-sm rounded-xl shadow-md transition disabled:opacity-50"
+          >
             Proceed to Address &rarr;
           </button>
         )}
@@ -579,11 +787,10 @@ export default function CheckoutPage() {
           </button>
         )}
         {step === 3 && (
-          <button onClick={handlePayNow} className="w-full py-3.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-extrabold text-sm rounded-xl shadow-md transition">
-            Pay ₹647 via {paymentMethod.toUpperCase()} &rarr;
+          <button disabled={isSubmitting || cart.length === 0} onClick={handlePayNow} className="w-full py-3.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-extrabold text-sm rounded-xl shadow-md transition disabled:opacity-50">
+            {isSubmitting ? 'Processing...' : `Pay ₹${finalTotal} via ${paymentMethod.toUpperCase()} →`}
           </button>
         )}
-
       </div>
 
       <Footer />

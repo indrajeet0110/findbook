@@ -20,6 +20,7 @@ export default function CatalogPage() {
   } = useApp();
 
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
+  const [selectedBookType, setSelectedBookType] = useState('ALL');
   const [selectedCategoryId, setSelectedCategoryId] = useState('ALL');
   const [categoryTree, setCategoryTree] = useState([]);
   const [catalogBooks, setCatalogBooks] = useState([]);
@@ -69,6 +70,7 @@ export default function CatalogPage() {
   };
 
   const handleClearFilters = () => {
+    setSelectedBookType('ALL');
     setSelectedCategoryId('ALL');
     setSelectedFilterOptionIds([]);
     setSelectedConditions([]);
@@ -76,8 +78,14 @@ export default function CatalogPage() {
     clearAllFilters();
   };
 
-  // Filter books in real-time based on real category, filter options, and condition
+  // Filter books in real-time based on real category, filter options, condition, and single book_type field
   const filteredBooks = catalogBooks.filter(book => {
+    // 0. Single book_type field filter ('new' vs 'reseller')
+    if (selectedBookType !== 'ALL') {
+      const bType = (book.book_type || 'reseller').toLowerCase();
+      if (bType !== selectedBookType.toLowerCase()) return false;
+    }
+
     // 1. Category Filter
     if (selectedCategoryId !== 'ALL') {
       const bookCatId = book.category_id?._id || book.category_id;
@@ -147,6 +155,33 @@ export default function CatalogPage() {
           </div>
 
           <div className="flex-1 overflow-y-auto p-5 lg:p-6 space-y-6 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+            {/* Real Model: BOOK TYPE (Single Field Filter) */}
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                BOOK TYPE
+              </h3>
+              <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
+                {[
+                  { key: 'ALL', label: 'All' },
+                  { key: 'new', label: 'New' },
+                  { key: 'reseller', label: 'Reseller' }
+                ].map(item => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setSelectedBookType(item.key)}
+                    className={`py-1.5 text-xs font-bold rounded-lg transition text-center cursor-pointer ${
+                      selectedBookType === item.key
+                        ? 'bg-[#0B444C] text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Real Model 1: CATEGORIES */}
             <div className="space-y-2.5">
               <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
@@ -450,7 +485,13 @@ export default function CatalogPage() {
 
                           <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px]">
                             <span className="text-emerald-600 font-bold">● {condition}</span>
-                            <span className="text-slate-400">Used Verified</span>
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              (book.book_type || 'reseller').toLowerCase() === 'new'
+                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200'
+                            }`}>
+                              {(book.book_type || 'reseller').toLowerCase() === 'new' ? 'New Book' : 'Reseller Book'}
+                            </span>
                           </div>
                         </div>
                       </div>

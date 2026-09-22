@@ -145,6 +145,7 @@
       "color": "bg-teal-700",
       "disc": "48% OFF",
       "image_front_url": "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600",
+      "book_type": "reseller",
       "status": "ACTIVE",
       "createdAt": "2026-03-01T10:15:00.000Z",
       "updatedAt": "2026-03-01T10:15:00.000Z"
@@ -166,6 +167,7 @@
       "color": "bg-sky-800",
       "disc": "44% OFF",
       "image_front_url": "https://images.unsplash.com/photo-1532012164546-f432f2e3777f?w=600",
+      "book_type": "reseller",
       "status": "ACTIVE",
       "createdAt": "2026-03-01T10:15:00.000Z",
       "updatedAt": "2026-03-01T10:15:00.000Z"
@@ -187,6 +189,7 @@
       "color": "bg-sky-800",
       "disc": "47% OFF",
       "image_front_url": "https://images.unsplash.com/photo-1532012197267-da84d127e765?w=600",
+      "book_type": "new",
       "status": "ACTIVE",
       "createdAt": "2026-03-01T10:15:00.000Z",
       "updatedAt": "2026-03-01T10:15:00.000Z"
@@ -208,6 +211,7 @@
       "color": "bg-amber-800",
       "disc": "55% OFF",
       "image_front_url": "https://images.unsplash.com/photo-1544947950-fa07a98d237f?w=600",
+      "book_type": "reseller",
       "status": "ACTIVE",
       "createdAt": "2026-03-01T10:15:00.000Z",
       "updatedAt": "2026-03-01T10:15:00.000Z"

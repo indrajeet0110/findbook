@@ -30,9 +30,84 @@ const deleteCookie = (name) => {
 
 export function AppProvider({ children }) {
   const [toast, setToast] = useState(null);
-  const [cartCount, setCartCount] = useState(3);
   const [layoutMode, setLayoutMode] = useState('grid');
   
+  // Real dynamic cart stored in localStorage (no dummy initial items)
+  const [cart, setCart] = useState(() => {
+    try {
+      const saved = localStorage.getItem('findbooks_cart');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+
+  const cartCount = cart.reduce((sum, item) => sum + (item.qty || 1), 0);
+
+  // Sync cart to localStorage whenever it changes
+  useEffect(() => {
+    localStorage.setItem('findbooks_cart', JSON.stringify(cart));
+  }, [cart]);
+
+  // Real unread notifications count from MongoDB
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+
+  useEffect(() => {
+    fetch('http://localhost:5000/api/notifications')
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data?.data && Array.isArray(data.data)) {
+          const unread = data.data.filter(n => !n.is_read && n.unread !== false).length;
+          setUnreadNotificationsCount(unread);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Cart Helper Operations
+  const addToCart = (book) => {
+    if (!book) return;
+    setCart(prev => {
+      const bookId = book._id || book.id;
+      const existing = prev.find(item => (item._id || item.id) === bookId);
+      if (existing) {
+        return prev.map(item => 
+          (item._id || item.id) === bookId ? { ...item, qty: (item.qty || 1) + 1 } : item
+        );
+      }
+      return [...prev, {
+        _id: bookId,
+        id: bookId,
+        title: book.title || 'Book',
+        price: Number(book.expected_price || book.price || 0),
+        origPrice: Number(book.original_price || book.orig || book.price || 0),
+        condition: book.condition || book.cond || 'Good',
+        seller: book.seller_id?.firstName ? `${book.seller_id.firstName} ${book.seller_id.lastName || ''}`.trim() : 'Verified Seller',
+        coverBg: book.color || 'bg-teal-800',
+        qty: 1
+      }];
+    });
+    showToast(`Added <strong>${book.title || 'Book'}</strong> to Cart`, 'teal');
+  };
+
+  const removeFromCart = (bookId) => {
+    setCart(prev => prev.filter(item => (item._id || item.id) !== bookId));
+  };
+
+  const updateCartQty = (bookId, qty) => {
+    if (qty <= 0) {
+      removeFromCart(bookId);
+      return;
+    }
+    setCart(prev => prev.map(item => 
+      (item._id || item.id) === bookId ? { ...item, qty } : item
+    ));
+  };
+
+  const clearCart = () => {
+    setCart([]);
+  };
+
   // Auth State
   const [user, setUser] = useState(() => {
     const stored = localStorage.getItem('user');
@@ -98,7 +173,6 @@ export function AppProvider({ children }) {
                 headers: { Authorization: `Bearer ${newAccess}` }
               }).then((r) => (r.ok ? r.json() : null));
             } else {
-              // Token is invalid/expired and cannot be refreshed -> clear and treat as guest
               logout();
               return null;
             }
@@ -113,11 +187,8 @@ export function AppProvider({ children }) {
             setUser(null);
           }
         })
-        .catch(() => {
-          // If server error, maintain cached stored user if available, otherwise guest
-        });
+        .catch(() => {});
     } else {
-      // No token provided -> strictly treat as Guest User
       const storedUser = localStorage.getItem('user');
       if (!storedUser) {
         setUser(null);
@@ -126,7 +197,6 @@ export function AppProvider({ children }) {
   }, [accessToken, refreshSession]);
 
   const login = (userData, tokenPayload) => {
-    // Ensure role exists, default to 'user'
     const finalUserData = {
       ...userData,
       role: userData.role || (userData.email?.includes('admin') ? 'admin' : userData.email?.includes('delivery') ? 'deliveryboy' : 'user')
@@ -169,12 +239,10 @@ export function AppProvider({ children }) {
     setAccessToken(null);
     setRefreshToken(null);
 
-    // Remove cookies
     deleteCookie('accessToken');
     deleteCookie('refreshToken');
     deleteCookie('token');
 
-    // Remove localStorage and session state
     localStorage.removeItem('user');
     localStorage.removeItem('accessToken');
     localStorage.removeItem('refreshToken');
@@ -185,14 +253,7 @@ export function AppProvider({ children }) {
   };
 
   // Active Catalog Filters
-  const [activeFilters, setActiveFilters] = useState({
-    cbse: true,
-    class10: true,
-    likenew: true,
-    good: true,
-    price: '₹50 - ₹450'
-  });
-
+  const [activeFilters, setActiveFilters] = useState({});
   const [paymentMethod, setPaymentMethod] = useState('upi');
 
   const showToast = (message, type = 'teal') => {
@@ -235,8 +296,13 @@ export function AppProvider({ children }) {
       value={{
         toast,
         showToast,
+        cart,
         cartCount,
-        setCartCount,
+        addToCart,
+        removeFromCart,
+        updateCartQty,
+        clearCart,
+        unreadNotificationsCount,
         layoutMode,
         setLayoutMode,
         activeFilters,

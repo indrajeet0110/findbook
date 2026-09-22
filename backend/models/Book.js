@@ -48,6 +48,13 @@ const bookSchema = new mongoose.Schema({
     enum: ['ACTIVE', 'INACTIVE', 'SOLD'],
     default: 'ACTIVE'
   },
+  book_type: {
+    type: String,
+    enum: ['new', 'reseller'],
+    default: 'reseller',
+    lowercase: true,
+    trim: true
+  },
 
   // Backward compatibility fields for UI catalog cards
   author: {

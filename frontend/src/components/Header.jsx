@@ -4,7 +4,7 @@ import { Search, Heart, Bell, ShoppingCart, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export default function Header({ searchPlaceholder = "Search 50,000+ books, authors, subjects..." }) {
-  const { cartCount, showToast, user } = useApp();
+  const { cartCount, showToast, user, unreadNotificationsCount } = useApp();
   const navigate = useNavigate();
   const [searchVal, setSearchVal] = useState("");
 
@@ -94,9 +94,11 @@ export default function Header({ searchPlaceholder = "Search 50,000+ books, auth
             title="Notifications"
           >
             <Bell className="w-5 h-5" />
-            <span className="absolute top-1 right-1 w-4 h-4 bg-[#F39800] text-slate-950 font-bold text-[10px] rounded-full flex items-center justify-center">
-              3
-            </span>
+            {unreadNotificationsCount > 0 && (
+              <span className="absolute top-1 right-1 w-4 h-4 bg-[#F39800] text-slate-950 font-bold text-[10px] rounded-full flex items-center justify-center">
+                {unreadNotificationsCount}
+              </span>
+            )}
           </button>
 
           <button

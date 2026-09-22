@@ -1,16 +1,23 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import { useApp } from '../context/AppContext';
-import { User, Package, MapPin, BookOpen, LogOut, LogIn, ChevronRight, Edit3 } from 'lucide-react';
+import {
+  User, Package, MapPin, BookOpen, LogOut, LogIn,
+  ChevronRight, Edit3, Clock, CheckCircle2, Truck, Plus
+} from 'lucide-react';
 
 export default function ProfilePage() {
-  const { user, logout, showToast } = useApp();
+  const { user, logout, showToast, accessToken } = useApp();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('profile');
 
-  // Default user data when not authenticated (no fake dummy data)
+  const [myOrders, setMyOrders] = useState([]);
+  const [mySellingBooks, setMySellingBooks] = useState([]);
+  const [myAddresses, setMyAddresses] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
+
   const defaultUser = {
     firstName: 'Guest',
     lastName: 'User',
@@ -23,6 +30,38 @@ export default function ProfilePage() {
   const fullName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || 'Guest User';
   const initial = (currentUser.firstName?.[0] || 'G').toUpperCase();
 
+  // Load live user data from MongoDB
+  useEffect(() => {
+    if (!user?._id && !accessToken) return;
+
+    const tokenToUse = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const headers = tokenToUse ? { Authorization: `Bearer ${tokenToUse}` } : {};
+
+    setIsLoading(true);
+    Promise.allSettled([
+      fetch('http://localhost:5000/api/orders/my-orders', { headers }).then(r => r.ok ? r.json() : null),
+      fetch(`http://localhost:5000/api/books?seller_id=${user?._id || ''}`).then(r => r.ok ? r.json() : null),
+      fetch('http://localhost:5000/api/addresses', { headers }).then(r => r.ok ? r.json() : null)
+    ])
+      .then(([ordersRes, booksRes, addrRes]) => {
+        if (ordersRes.status === 'fulfilled' && ordersRes.value?.data) {
+          setMyOrders(ordersRes.value.data);
+        }
+        if (booksRes.status === 'fulfilled' && booksRes.value?.data) {
+          setMySellingBooks(booksRes.value.data);
+        }
+        if (addrRes.status === 'fulfilled' && addrRes.value?.data) {
+          setMyAddresses(addrRes.value.data);
+        }
+      })
+      .catch(err => {
+        console.warn('Profile data fetching error:', err);
+      })
+      .finally(() => {
+        setIsLoading(false);
+      });
+  }, [user, accessToken]);
+
   const handleLogout = () => {
     logout();
     navigate('/auth');
@@ -34,7 +73,7 @@ export default function ProfilePage() {
       navigate('/auth');
       return;
     }
-    showToast('Edit profile modal opened', 'teal');
+    showToast('Profile editing enabled', 'teal');
   };
 
   return (
@@ -90,21 +129,27 @@ export default function ProfilePage() {
               onClick={() => setActiveTab('orders')}
               className={`w-full flex items-center justify-between p-4 text-sm font-bold border-b border-slate-100 transition cursor-pointer ${activeTab === 'orders' ? 'bg-[#0B444C]/5 text-[#0B444C] border-l-4 border-l-[#0B444C]' : 'text-slate-600 hover:bg-slate-50 border-l-4 border-l-transparent'}`}
             >
-              <div className="flex items-center gap-3"><Package className="w-4 h-4" /> My Orders</div>
+              <div className="flex items-center gap-3">
+                <Package className="w-4 h-4" /> My Orders {myOrders.length > 0 && `(${myOrders.length})`}
+              </div>
               <ChevronRight className="w-4 h-4 text-slate-400" />
             </button>
             <button
               onClick={() => setActiveTab('selling')}
               className={`w-full flex items-center justify-between p-4 text-sm font-bold border-b border-slate-100 transition cursor-pointer ${activeTab === 'selling' ? 'bg-[#0B444C]/5 text-[#0B444C] border-l-4 border-l-[#0B444C]' : 'text-slate-600 hover:bg-slate-50 border-l-4 border-l-transparent'}`}
             >
-              <div className="flex items-center gap-3"><BookOpen className="w-4 h-4" /> Books I'm Selling</div>
+              <div className="flex items-center gap-3">
+                <BookOpen className="w-4 h-4" /> Books I'm Selling {mySellingBooks.length > 0 && `(${mySellingBooks.length})`}
+              </div>
               <ChevronRight className="w-4 h-4 text-slate-400" />
             </button>
             <button
               onClick={() => setActiveTab('address')}
               className={`w-full flex items-center justify-between p-4 text-sm font-bold border-b border-slate-100 transition cursor-pointer ${activeTab === 'address' ? 'bg-[#0B444C]/5 text-[#0B444C] border-l-4 border-l-[#0B444C]' : 'text-slate-600 hover:bg-slate-50 border-l-4 border-l-transparent'}`}
             >
-              <div className="flex items-center gap-3"><MapPin className="w-4 h-4" /> Saved Addresses</div>
+              <div className="flex items-center gap-3">
+                <MapPin className="w-4 h-4" /> Saved Addresses {myAddresses.length > 0 && `(${myAddresses.length})`}
+              </div>
               <ChevronRight className="w-4 h-4 text-slate-400" />
             </button>
 
@@ -129,6 +174,7 @@ export default function ProfilePage() {
         {/* Content Area */}
         <div className="md:col-span-9">
 
+          {/* Tab 1: Personal Profile */}
           {activeTab === 'profile' && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
@@ -147,100 +193,160 @@ export default function ProfilePage() {
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">Email Address</label>
-                  <p className="font-bold text-slate-900">{currentUser.email}</p>
+                  <p className="font-bold text-slate-900 font-mono">{currentUser.email}</p>
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">Phone Number</label>
                   <p className="font-bold text-slate-900">{currentUser.phone}</p>
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">Joined</label>
-                  <p className="font-bold text-slate-900">
-                    {currentUser.createdAt
-                      ? new Date(currentUser.createdAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
-                      : 'N/A'
-                    }
-                  </p>
+                  <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">Account Role</label>
+                  <p className="font-bold text-emerald-700 uppercase">{(currentUser.role || 'User')}</p>
                 </div>
               </div>
 
-              <div className="pt-4">
+              <div className="pt-4 border-t border-slate-100">
                 {user ? (
                   <button onClick={handleEditProfile} className="px-6 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition cursor-pointer">
-                    Edit Details
+                    Edit Profile
                   </button>
                 ) : (
-                  <>
-                    <button onClick={() => navigate('/auth')} className="px-6 py-2.5 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer">
-                      Log in
-                    </button>
-                  </>
+                  <button onClick={() => navigate('/auth')} className="px-6 py-2.5 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer">
+                    Log in
+                  </button>
                 )}
               </div>
             </div>
           )}
 
+          {/* Tab 2: Orders */}
           {activeTab === 'orders' && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
-              <h2 className="font-extrabold text-[#0B393E] text-xl border-b border-slate-100 pb-4">My Orders</h2>
-
-              <div className="text-center py-12 space-y-3">
-                <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                  <Package className="w-6 h-6" />
-                </div>
-                <h3 className="font-extrabold text-slate-800 text-base">No orders yet</h3>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  {user ? "You haven't placed any book orders yet." : "Please log in to view your order history."}
-                </p>
-                <button onClick={() => navigate('/catalog')} className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer mt-2">
-                  Browse Catalog
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <h2 className="font-extrabold text-[#0B393E] text-xl">My Orders ({myOrders.length})</h2>
+                <button onClick={() => navigate('/catalog')} className="text-xs text-[#0B444C] hover:underline font-bold">
+                  Explore Catalog
                 </button>
               </div>
+
+              {myOrders.length === 0 ? (
+                <div className="text-center py-12 space-y-3">
+                  <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                    <Package className="w-6 h-6" />
+                  </div>
+                  <h3 className="font-extrabold text-slate-800 text-base">No orders yet</h3>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                    {user ? "You haven't placed any book orders yet." : "Please log in to view your live orders."}
+                  </p>
+                  <button onClick={() => navigate('/catalog')} className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer mt-2">
+                    Browse Catalog
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {myOrders.map((order) => (
+                    <div key={order._id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3 hover:border-[#0B444C]/40 transition">
+                      <div className="flex items-center justify-between border-b border-slate-200/60 pb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-xs text-[#0B444C]">#{order.order_number}</span>
+                          <span className="bg-sky-100 text-sky-800 text-[10px] font-bold px-2 py-0.5 rounded">
+                            {order.order_status}
+                          </span>
+                        </div>
+                        <span className="text-xs font-bold text-slate-900">₹{order.total_amount}</span>
+                      </div>
+
+                      <div className="text-xs text-slate-600 flex items-center justify-between">
+                        <span>Payment: <strong>{order.payment_method}</strong> ({order.payment_status})</span>
+                        <button
+                          onClick={() => navigate(`/order/${order.order_number}/tracking`)}
+                          className="text-[#0B444C] hover:underline font-bold text-xs cursor-pointer flex items-center gap-1"
+                        >
+                          <Truck className="w-3.5 h-3.5" /> Track Shipment &rarr;
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
+          {/* Tab 3: Books Selling */}
           {activeTab === 'selling' && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                <h2 className="font-extrabold text-[#0B393E] text-xl">Books I'm Selling</h2>
+                <h2 className="font-extrabold text-[#0B393E] text-xl">Books I'm Selling ({mySellingBooks.length})</h2>
                 <button onClick={() => navigate('/sell-books')} className="px-4 py-2 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-bold text-xs rounded-xl shadow-xs transition cursor-pointer">
                   + Sell New Book
                 </button>
               </div>
 
-              <div className="text-center py-12 space-y-3">
-                <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                  <BookOpen className="w-6 h-6" />
+              {mySellingBooks.length === 0 ? (
+                <div className="text-center py-12 space-y-3">
+                  <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                    <BookOpen className="w-6 h-6" />
+                  </div>
+                  <h3 className="font-extrabold text-slate-800 text-base">No books listed</h3>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                    Turn your used textbooks and bestsellers into instant cash.
+                  </p>
+                  <button onClick={() => navigate('/sell-books')} className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer mt-2">
+                    List a Book Now
+                  </button>
                 </div>
-                <h3 className="font-extrabold text-slate-800 text-base">No books listed</h3>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  You haven't listed any books for sale yet. Turn your old books into cash!
-                </p>
-                <button onClick={() => navigate('/sell-books')} className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer mt-2">
-                  List a Book
-                </button>
-              </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {mySellingBooks.map((bk) => (
+                    <div key={bk._id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
+                      <h4 className="font-bold text-sm text-slate-900 line-clamp-1">{bk.title}</h4>
+                      <p className="text-xs text-slate-500">{bk.author_or_publisher}</p>
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
+                        <span className="font-black text-slate-900">₹{bk.expected_price}</span>
+                        <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded">
+                          {bk.status || 'Active'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
+          {/* Tab 4: Addresses */}
           {activeTab === 'address' && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                <h2 className="font-extrabold text-[#0B393E] text-xl">Saved Addresses</h2>
-                <button onClick={() => showToast('Add address modal opened', 'teal')} className="text-[#0B444C] hover:underline font-bold text-xs cursor-pointer">
-                  + Add Address
+                <h2 className="font-extrabold text-[#0B393E] text-xl">Saved Addresses ({myAddresses.length})</h2>
+                <button onClick={() => navigate('/checkout')} className="text-[#0B444C] hover:underline font-bold text-xs cursor-pointer">
+                  + Manage in Checkout
                 </button>
               </div>
 
-              <div className="text-center py-12 space-y-3">
-                <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                  <MapPin className="w-6 h-6" />
+              {myAddresses.length === 0 ? (
+                <div className="text-center py-12 space-y-3">
+                  <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                    <MapPin className="w-6 h-6" />
+                  </div>
+                  <h3 className="font-extrabold text-slate-800 text-base">No saved addresses</h3>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                    Addresses added during checkout will automatically save here.
+                  </p>
                 </div>
-                <h3 className="font-extrabold text-slate-800 text-base">No saved addresses</h3>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  Add a delivery address to speed up your checkout process.
-                </p>
-              </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {myAddresses.map((addr) => (
+                    <div key={addr._id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-1 text-xs">
+                      <div className="font-bold text-slate-900">{addr.address}</div>
+                      <div className="text-slate-600">{addr.city}, {addr.state} - {addr.pincode}</div>
+                      <span className="inline-block mt-2 bg-slate-200 text-slate-800 text-[10px] font-bold px-2 py-0.5 rounded uppercase">
+                        {addr.type || 'HOME'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

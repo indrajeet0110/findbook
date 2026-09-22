@@ -7,20 +7,26 @@ import BookFilterMapping from '../models/BookFilterMapping.js';
 // @route   GET /api/books
 export const getBooks = async (req, res) => {
   try {
-    const { 
-      search, 
-      category, 
-      condition, 
-      minPrice, 
-      maxPrice, 
+    const {
+      search,
+      category,
+      condition,
+      minPrice,
+      maxPrice,
       sort,
-      status = 'ACTIVE' 
+      status = 'ACTIVE',
+      book_type
     } = req.query;
 
     let query = {};
 
     if (status !== 'ALL') {
       query.status = status;
+    }
+
+    // Single book_type field filter: 'new' or 'reseller'
+    if (book_type && book_type.toLowerCase() !== 'all') {
+      query.book_type = book_type.toLowerCase();
     }
 
     // Text search on title or author
@@ -50,8 +56,8 @@ export const getBooks = async (req, res) => {
 
     // Category filter
     if (category) {
-      const foundCategory = await Category.findOne({ 
-        name: { $regex: category, $options: 'i' } 
+      const foundCategory = await Category.findOne({
+        name: { $regex: category, $options: 'i' }
       });
       if (foundCategory) {
         query.category_id = foundCategory._id;
@@ -142,7 +148,8 @@ export const createBook = async (req, res) => {
       price_page_image_url,
       category_id,
       disc,
-      filter_option_ids
+      filter_option_ids,
+      book_type
     } = req.body;
 
     const seller_id = req.user ? req.user.id || req.user._id : req.body.seller_id;
@@ -166,6 +173,7 @@ export const createBook = async (req, res) => {
       image_back_url: image_back_url || '',
       price_page_image_url: price_page_image_url || '',
       category_id: category_id || null,
+      book_type: book_type ? book_type.toLowerCase() : 'reseller',
       disc: discount,
       status: 'ACTIVE'
     });

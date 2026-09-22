@@ -44,6 +44,10 @@ function MainApp() {
         <Route path="/admin/login" element={<AdminAuthPage initialMode="login" />} />
         <Route path="/admin/signup" element={<AdminAuthPage initialMode="signup" />} />
         <Route path="/order/:orderId/tracking" element={<OrderTrackingPage />} />
+        <Route path="/tracking" element={<OrderTrackingPage />} />
+        <Route path="/tracking/:orderId" element={<OrderTrackingPage />} />
+        <Route path="/order-tracking" element={<OrderTrackingPage />} />
+        <Route path="/order-tracking/:orderId" element={<OrderTrackingPage />} />
         <Route path="/track-order" element={<TrackOrderPage />} />
         <Route path="/contact-us" element={<ContactPage />} />
         <Route path="/about" element={<AboutPage />} />

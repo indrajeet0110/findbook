@@ -115,30 +115,49 @@ export default function HomePage() {
           <div className="relative flex justify-center py-6">
             <div className="relative w-full max-w-md aspect-4/3 flex items-center justify-center">
 
-              {/* Featured Book Preview */}
-              <div
-                onClick={() => navigate('/product')}
-                className="bg-[#0B393E] p-6 rounded-2xl border border-white/20 shadow-2xl space-y-4 max-w-xs cursor-pointer hover:scale-105 transition transform"
-              >
-                <div className="bg-[#105963] p-4 rounded-xl text-white space-y-2 relative overflow-hidden">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F39800]">Physics NCERT · Class 12</span>
-                  <h3 className="text-xl font-bold leading-tight">Physics NCERT</h3>
-                  <p className="text-xs text-slate-300">NCERT Official Edition</p>
-                </div>
-
-                <div className="bg-slate-900/90 text-white p-3 rounded-xl flex items-center justify-between border border-white/10">
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                      <span className="line-through">₹675</span>
-                      <span className="bg-emerald-500/20 text-emerald-400 text-[10px] font-extrabold px-1.5 py-0.5 rounded">69% OFF</span>
-                    </div>
-                    <div className="text-2xl font-black text-[#F39800]">₹210</div>
+              {/* Featured Book Preview from live database */}
+              {trendingBooks.length > 0 ? (
+                <div
+                  onClick={() => navigate(`/product/${trendingBooks[0]._id || trendingBooks[0].id}`)}
+                  className="bg-[#0B393E] p-6 rounded-2xl border border-white/20 shadow-2xl space-y-4 max-w-xs cursor-pointer hover:scale-105 transition transform"
+                >
+                  <div className="bg-[#105963] p-4 rounded-xl text-white space-y-2 relative overflow-hidden">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F39800]">
+                      {trendingBooks[0].category_id?.name || 'Academic Verified'}
+                    </span>
+                    <h3 className="text-xl font-bold leading-tight line-clamp-2">{trendingBooks[0].title}</h3>
+                    <p className="text-xs text-slate-300">{trendingBooks[0].author_or_publisher || 'Official Edition'}</p>
                   </div>
-                  <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-full flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> GOOD
-                  </span>
+
+                  <div className="bg-slate-900/90 text-white p-3 rounded-xl flex items-center justify-between border border-white/10">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                        {trendingBooks[0].original_price > trendingBooks[0].expected_price && (
+                          <span className="line-through">₹{trendingBooks[0].original_price}</span>
+                        )}
+                        <span className="bg-emerald-500/20 text-emerald-400 text-[10px] font-extrabold px-1.5 py-0.5 rounded">
+                          {Math.round(((trendingBooks[0].original_price - trendingBooks[0].expected_price) / (trendingBooks[0].original_price || 1)) * 100)}% OFF
+                        </span>
+                      </div>
+                      <div className="text-2xl font-black text-[#F39800]">₹{trendingBooks[0].expected_price || 210}</div>
+                    </div>
+                    <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-full flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> {trendingBooks[0].condition || 'GOOD'}
+                    </span>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div
+                  onClick={() => navigate('/catalog')}
+                  className="bg-[#0B393E] p-6 rounded-2xl border border-white/20 shadow-2xl space-y-4 max-w-xs cursor-pointer hover:scale-105 transition transform text-center"
+                >
+                  <div className="bg-[#105963] p-6 rounded-xl text-white space-y-2">
+                    <h3 className="text-lg font-bold">Verified Book Marketplace</h3>
+                    <p className="text-xs text-slate-300">Discover textbooks &amp; bestsellers</p>
+                  </div>
+                  <span className="inline-block text-xs text-[#F39800] font-bold">Explore Catalog &rarr;</span>
+                </div>
+              )}
 
               {/* Floating Reseller Earning Chip */}
               <div className="absolute -bottom-4 -right-2 sm:right-4 bg-slate-900/95 backdrop-blur-md text-white p-4 rounded-xl border border-white/15 shadow-xl space-y-1">

@@ -1,4 +1,4 @@
-import React, { useState, useId } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
@@ -68,7 +68,7 @@ export default function SellBookPage() {
   };
 
   const toggleFilterOption = (optId) => {
-    setSelectedFilterOptionIds(prev => 
+    setSelectedFilterOptionIds(prev =>
       prev.includes(optId) ? prev.filter(id => id !== optId) : [...prev, optId]
     );
   };
@@ -76,15 +76,15 @@ export default function SellBookPage() {
   // Live Calculations
   const origPrice = parseFloat(bookData.original_price) || 0;
   const expPrice = parseFloat(bookData.expected_price) || 0;
-  const discountPercent = origPrice > expPrice && origPrice > 0 
-    ? Math.round(((origPrice - expPrice) / origPrice) * 100) 
+  const discountPercent = origPrice > expPrice && origPrice > 0
+    ? Math.round(((origPrice - expPrice) / origPrice) * 100)
     : 0;
 
   const validateBookForm = () => {
     let errors = {};
     if (!bookData.title.trim()) errors.title = 'Book Title is required';
     if (!bookData.author_or_publisher.trim()) errors.author_or_publisher = 'Author or Publisher is required';
-    
+
     if (!bookData.original_price || isNaN(bookData.original_price) || parseFloat(bookData.original_price) <= 0) {
       errors.original_price = 'Valid original MRP price is required';
     }
@@ -105,7 +105,7 @@ export default function SellBookPage() {
     if (!pickupAddress.city.trim()) errors.city = 'City is required';
     if (!pickupAddress.addressLine1.trim()) errors.addressLine1 = 'House No., Building Name is required';
     if (!pickupAddress.addressLine2.trim()) errors.addressLine2 = 'Road name, Area, Colony is required';
-    
+
     setAddressErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -138,6 +138,7 @@ export default function SellBookPage() {
         image_back_url: images.image_back_url || '',
         price_page_image_url: images.price_page_image_url || '',
         status: 'ACTIVE',
+        book_type: 'reseller',
         filter_option_ids: selectedFilterOptionIds
       };
 
@@ -167,7 +168,7 @@ export default function SellBookPage() {
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800 pb-20 sm:pb-0">
       <Header />
-      
+
       {/* Breadcrumbs */}
       <div className="bg-slate-100 border-b border-slate-200 py-2.5 px-4 text-xs text-slate-500">
         <div className="max-w-[1360px] mx-auto flex items-center gap-1.5 flex-wrap">
@@ -180,7 +181,7 @@ export default function SellBookPage() {
       {/* Stepper Progress Bar */}
       <div className="bg-white border-b border-slate-200 py-3.5 px-4 sticky top-[61px] z-30 shadow-xs">
         <div className="max-w-xl mx-auto flex items-center justify-between text-xs font-bold">
-          
+
           <div className="flex items-center gap-2 text-[#0B444C]">
             <span className={`w-6 h-6 rounded-full text-white flex items-center justify-center text-[11px] font-bold ${step > 1 ? 'bg-emerald-600' : 'bg-[#0B444C]'}`}>
               {step > 1 ? '✓' : '1'}
@@ -201,13 +202,13 @@ export default function SellBookPage() {
       </div>
 
       <main className="max-w-[1360px] mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
-        
+
         {/* Left Column: Form Content (8 cols) */}
         <div className="lg:col-span-8 space-y-6">
-          
+
           {step === 1 && (
             <div className="space-y-6">
-              
+
               {/* Category Selector Card */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
                 <div>
@@ -227,11 +228,10 @@ export default function SellBookPage() {
                         key={catId}
                         type="button"
                         onClick={() => handleCategoryChange(catId)}
-                        className={`p-4 rounded-xl border-2 text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
-                          isSelected
-                            ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs'
-                            : 'border-slate-200 hover:border-slate-300 bg-slate-50/50'
-                        }`}
+                        className={`p-4 rounded-xl border-2 text-left transition cursor-pointer flex flex-col justify-between gap-1 ${isSelected
+                          ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs'
+                          : 'border-slate-200 hover:border-slate-300 bg-slate-50/50'
+                          }`}
                       >
                         <div className="flex items-center justify-between">
                           <span className={`text-sm font-bold ${isSelected ? 'text-[#0B444C]' : 'text-slate-800'}`}>
@@ -263,10 +263,10 @@ export default function SellBookPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1">
                       <label className="text-xs font-bold text-slate-700">Book Title *</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         value={bookData.title}
-                        onChange={(e) => setBookData({...bookData, title: e.target.value})}
+                        onChange={(e) => setBookData({ ...bookData, title: e.target.value })}
                         className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${bookErrors.title ? 'border-rose-500 focus:border-rose-600' : 'border-slate-200 focus:border-[#0B444C] focus:bg-white'}`}
                         placeholder="e.g. NCERT Mathematics Class 10"
                       />
@@ -275,10 +275,10 @@ export default function SellBookPage() {
 
                     <div className="space-y-1">
                       <label className="text-xs font-bold text-slate-700">Author or Publisher *</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         value={bookData.author_or_publisher}
-                        onChange={(e) => setBookData({...bookData, author_or_publisher: e.target.value})}
+                        onChange={(e) => setBookData({ ...bookData, author_or_publisher: e.target.value })}
                         className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${bookErrors.author_or_publisher ? 'border-rose-500 focus:border-rose-600' : 'border-slate-200 focus:border-[#0B444C] focus:bg-white'}`}
                         placeholder="e.g. NCERT / CBSE or R.D. Sharma"
                       />
@@ -316,11 +316,10 @@ export default function SellBookPage() {
                                       type="button"
                                       key={optId}
                                       onClick={() => toggleFilterOption(optId)}
-                                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer flex items-center gap-1 ${
-                                        isChecked
-                                          ? 'bg-[#0B444C] text-white border-[#0B444C] shadow-xs'
-                                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                                      }`}
+                                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer flex items-center gap-1 ${isChecked
+                                        ? 'bg-[#0B444C] text-white border-[#0B444C] shadow-xs'
+                                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                        }`}
                                     >
                                       {isChecked && <Check className="w-3 h-3" />}
                                       {opt.name}
@@ -340,9 +339,9 @@ export default function SellBookPage() {
                     {/* Condition */}
                     <div className="space-y-1">
                       <label className="text-xs font-bold text-slate-700">Condition *</label>
-                      <select 
+                      <select
                         value={bookData.condition}
-                        onChange={(e) => setBookData({...bookData, condition: e.target.value})}
+                        onChange={(e) => setBookData({ ...bookData, condition: e.target.value })}
                         className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] font-medium"
                       >
                         <option value="LIKE NEW">LIKE NEW (No markings, crisp)</option>
@@ -354,10 +353,10 @@ export default function SellBookPage() {
                     {/* Original Price */}
                     <div className="space-y-1">
                       <label className="text-xs font-bold text-slate-700">Original MRP (₹) *</label>
-                      <input 
-                        type="number" 
+                      <input
+                        type="number"
                         value={bookData.original_price}
-                        onChange={(e) => setBookData({...bookData, original_price: e.target.value})}
+                        onChange={(e) => setBookData({ ...bookData, original_price: e.target.value })}
                         className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${bookErrors.original_price ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C] focus:bg-white'}`}
                         placeholder="e.g. 399"
                       />
@@ -367,10 +366,10 @@ export default function SellBookPage() {
                     {/* Expected Price */}
                     <div className="space-y-1">
                       <label className="text-xs font-bold text-slate-700">Expected Selling Price (₹) *</label>
-                      <input 
-                        type="number" 
+                      <input
+                        type="number"
                         value={bookData.expected_price}
-                        onChange={(e) => setBookData({...bookData, expected_price: e.target.value})}
+                        onChange={(e) => setBookData({ ...bookData, expected_price: e.target.value })}
                         className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${bookErrors.expected_price ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C] focus:bg-white'}`}
                         placeholder="e.g. 179"
                       />
@@ -442,10 +441,10 @@ export default function SellBookPage() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">Pincode *</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={pickupAddress.pincode}
-                      onChange={(e) => setPickupAddress({...pickupAddress, pincode: e.target.value})}
+                      onChange={(e) => setPickupAddress({ ...pickupAddress, pincode: e.target.value })}
                       className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.pincode ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C]'}`}
                       placeholder="6 digits"
                     />
@@ -453,10 +452,10 @@ export default function SellBookPage() {
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">State *</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={pickupAddress.state}
-                      onChange={(e) => setPickupAddress({...pickupAddress, state: e.target.value})}
+                      onChange={(e) => setPickupAddress({ ...pickupAddress, state: e.target.value })}
                       className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.state ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C]'}`}
                       placeholder="State"
                     />
@@ -464,10 +463,10 @@ export default function SellBookPage() {
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">City *</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={pickupAddress.city}
-                      onChange={(e) => setPickupAddress({...pickupAddress, city: e.target.value})}
+                      onChange={(e) => setPickupAddress({ ...pickupAddress, city: e.target.value })}
                       className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.city ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C]'}`}
                       placeholder="City"
                     />
@@ -479,20 +478,20 @@ export default function SellBookPage() {
                 <div className="space-y-4">
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">House No., Building Name *</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={pickupAddress.addressLine1}
-                      onChange={(e) => setPickupAddress({...pickupAddress, addressLine1: e.target.value})}
+                      onChange={(e) => setPickupAddress({ ...pickupAddress, addressLine1: e.target.value })}
                       className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.addressLine1 ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C]'}`}
                     />
                     {addressErrors.addressLine1 && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.addressLine1}</p>}
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">Road name, Area, Colony *</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={pickupAddress.addressLine2}
-                      onChange={(e) => setPickupAddress({...pickupAddress, addressLine2: e.target.value})}
+                      onChange={(e) => setPickupAddress({ ...pickupAddress, addressLine2: e.target.value })}
                       className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.addressLine2 ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C]'}`}
                     />
                     {addressErrors.addressLine2 && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.addressLine2}</p>}
@@ -536,14 +535,19 @@ export default function SellBookPage() {
             <div className="space-y-1.5">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Selected Tags:</span>
               <div className="flex flex-wrap gap-1.5">
-                <span className="bg-[#0B444C]/10 text-[#0B444C] text-[10px] font-bold px-2 py-0.5 rounded-full">
-                  {currentCategory.name}
-                </span>
-                {Object.entries(bookData.selectedFilters).map(([k, v]) => (
-                  <span key={k} className="bg-slate-100 text-slate-700 text-[10px] font-medium px-2 py-0.5 rounded-full">
-                    {v}
+                {currentCategory?.name && (
+                  <span className="bg-[#0B444C]/10 text-[#0B444C] text-[10px] font-bold px-2 py-0.5 rounded-full">
+                    {currentCategory.name}
                   </span>
-                ))}
+                )}
+                {(currentCategory?.groups || currentCategory?.filterGroups || [])
+                  .flatMap(g => g.options || [])
+                  .filter(opt => selectedFilterOptionIds.includes(opt._id || opt.id))
+                  .map(opt => (
+                    <span key={opt._id || opt.id} className="bg-slate-100 text-slate-700 text-[10px] font-medium px-2 py-0.5 rounded-full">
+                      {opt.name}
+                    </span>
+                  ))}
               </div>
             </div>
 
