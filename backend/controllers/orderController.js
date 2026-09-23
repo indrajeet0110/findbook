@@ -2,6 +2,7 @@ import Order from '../models/Order.js';
 import OrderItem from '../models/OrderItem.js';
 import Book from '../models/Book.js';
 import Address from '../models/Address.js';
+import Notification from '../models/Notification.js';
 
 // @desc    Create a new order
 // @route   POST /api/orders
@@ -25,25 +26,17 @@ export const createOrder = async (req, res) => {
     const deliveryEta = new Date();
     deliveryEta.setDate(deliveryEta.getDate() + 3);
 
-    // Mock Logistics Agent
-    const agents = [
-      { name: 'Ramesh Kumar', phone: '+91 98765 43210' },
-      { name: 'Vikram Singh', phone: '+91 98123 45678' },
-      { name: 'Suresh Patil', phone: '+91 97234 56789' }
-    ];
-    const assignedAgent = agents[Math.floor(Math.random() * agents.length)];
-
     const newOrder = new Order({
       order_number,
       buyer_id,
       delivery_address_id: delivery_address_id || null,
-      total_amount: Number(total_amount) || 450,
+      total_amount: Number(total_amount) || 0,
       payment_method: payment_method || 'UPI',
       payment_status: payment_method === 'COD' ? 'PENDING' : 'PAID',
       order_status: 'PLACED',
       delivery_eta: deliveryEta,
-      delivery_agent_name: assignedAgent.name,
-      delivery_agent_phone: assignedAgent.phone
+      delivery_agent_name: 'Delivery Partner',
+      delivery_agent_phone: 'Support Helpdesk'
     });
 
     const savedOrder = await newOrder.save();
@@ -53,11 +46,24 @@ export const createOrder = async (req, res) => {
       return new OrderItem({
         order_id: savedOrder._id,
         book_id: item.book_id || item._id,
-        price_at_purchase: item.price || item.expected_price || 250
+        price_at_purchase: Number(item.price || item.expected_price || 0)
       }).save();
     });
 
     const savedItems = await Promise.all(orderItemPromises);
+
+    // Create real notification for buyer
+    try {
+      await Notification.create({
+        user_id: buyer_id,
+        title: `Order Placed - ${order_number}`,
+        message: `Your order #${order_number} for ${items.length} item(s) has been placed successfully.`,
+        type: 'ORDER_UPDATE',
+        is_read: false
+      });
+    } catch (notifErr) {
+      console.warn('Could not create order notification:', notifErr.message);
+    }
 
     res.status(201).json({
       success: true,
@@ -193,6 +199,20 @@ export const cancelOrder = async (req, res) => {
     order.order_status = 'CANCELLED';
     await order.save();
 
+    try {
+      if (order.buyer_id) {
+        await Notification.create({
+          user_id: order.buyer_id,
+          title: `Order Cancelled - ${order.order_number}`,
+          message: `Your order #${order.order_number} has been cancelled. Any refund has been initiated to your source payment method.`,
+          type: 'ORDER_UPDATE',
+          is_read: false
+        });
+      }
+    } catch (notifErr) {
+      console.warn('Could not create cancel notification:', notifErr.message);
+    }
+
     res.json({
       success: true,
       message: 'Order cancelled successfully. Refund initiated to your source payment method.',
@@ -216,6 +236,20 @@ export const updateOrderStatus = async (req, res) => {
 
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    try {
+      if (order.buyer_id) {
+        await Notification.create({
+          user_id: order.buyer_id,
+          title: `Order Status Updated: ${status}`,
+          message: `Order #${order.order_number} status has been updated to ${status}.`,
+          type: 'ORDER_UPDATE',
+          is_read: false
+        });
+      }
+    } catch (notifErr) {
+      console.warn('Could not create order update notification:', notifErr.message);
     }
 
     res.json({ success: true, message: `Order status updated to ${status}`, data: order });

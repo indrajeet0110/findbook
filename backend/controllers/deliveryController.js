@@ -30,8 +30,8 @@ export const getDeliveryMetrics = async (req, res) => {
         cashToDeposit,
         earningsToday: completedTodayCount * 60,
         onTimeRate: completedTodayCount > 0 ? '100%' : '100%',
-        agentName: 'Vikram Singh (Fleet #DEL-402)',
-        hubName: 'South Delhi Central Hub (Zone 4)',
+        agentName: 'Delivery Fleet Partner',
+        hubName: 'Central Logistics Hub',
         shiftStatus: 'ONLINE'
       }
     });
@@ -66,8 +66,8 @@ export const getDeliveryTasks = async (req, res) => {
           _id: order._id,
           order_number: order.order_number,
           type: order.order_status === 'PLACED' ? 'Reseller Book Pickup' : 'Doorstep Book Delivery',
-          customerName: order.buyer_id?.firstName ? `${order.buyer_id.firstName} ${order.buyer_id.lastName || ''}`.trim() : 'Customer',
-          phone: order.buyer_id?.phone || '+91 98765 43210',
+          customerName: order.buyer_id?.firstName ? `${order.buyer_id.firstName} ${order.buyer_id.lastName || ''}`.trim() : 'Guest Customer',
+          phone: order.buyer_id?.phone || 'Not provided',
           address: order.delivery_address_id ? 
             `${order.delivery_address_id.address || ''}, ${order.delivery_address_id.city || ''}, ${order.delivery_address_id.state || ''} - ${order.delivery_address_id.pincode || ''}`
             : 'Delivery Address Pending',
@@ -80,7 +80,7 @@ export const getDeliveryTasks = async (req, res) => {
           order_status: order.order_status,
           otp: otpCode,
           sellerName,
-          distance: '2.4 km away',
+          distance: 'Assigned Route',
           eta: order.delivery_eta || new Date(Date.now() + 7200000),
           createdAt: order.createdAt
         };

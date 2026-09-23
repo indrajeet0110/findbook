@@ -98,7 +98,7 @@ bookSchema.pre('save', function (next) {
   if (this.orig != null && this.original_price == null) this.original_price = this.orig;
   if (this.condition && !this.cond) this.cond = this.condition;
   if (this.cond && !this.condition) this.condition = this.cond;
-  next();
+  if (typeof next === 'function') next();
 });
 
 export default mongoose.model('Book', bookSchema);

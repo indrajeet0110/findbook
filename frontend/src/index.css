@@ -1,22 +1,54 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600;1,700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600;1,700&display=swap');
 @import "tailwindcss";
 
 @layer base {
   :root {
-    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', sans-serif;
     --font-serif: 'Playfair Display', Georgia, serif;
   }
 
+  html {
+    overflow-x: hidden;
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+  }
+
   body {
-    font-family: var(--font-sans);
+    font-family: 'Plus Jakarta Sans', sans-serif !important;
     background-color: #FAF9F6;
     color: #1C2526;
+    overflow-x: hidden;
+    width: 100%;
+    min-width: 320px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Strict typography invariance across iOS, Android, macOS, and Windows */
+  *, ::before, ::after {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+  }
+
+  button, input, optgroup, select, textarea {
+    font-family: 'Plus Jakarta Sans', sans-serif !important;
+  }
+
+  code, kbd, samp, pre, .font-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
   }
 }
 
 /* Custom Utilities & Animations */
 .font-serif-italic {
-  font-family: var(--font-serif);
-  font-style: italic;
+  font-family: 'Playfair Display', Georgia, serif !important;
+  font-style: italic !important;
+}
+
+.font-serif {
+  font-family: 'Playfair Display', Georgia, serif !important;
 }
 
 @keyframes pulse-subtle {

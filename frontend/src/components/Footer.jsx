@@ -24,7 +24,7 @@ export default function Footer() {
               </span>
             </div>
             <p className="text-slate-400 max-w-sm leading-relaxed">
-              India's trusted marketplace for textbooks (CBSE / ICSE) and general literature.
+              India's trusted marketplace for books (CBSE / ICSE) and general literature.
               Buy second-hand books at half price or sell your old ones for instant UPI cash payouts.
             </p>
           </div>
@@ -33,10 +33,9 @@ export default function Footer() {
           <div className="space-y-2.5">
             <h4 className="font-bold text-white text-sm">Buyers</h4>
             <ul className="space-y-1.5 text-slate-400">
-              <li><button onClick={() => navigate('/catalog')} className="hover:text-white transition cursor-pointer">Browse Books</button></li>
+              <li><button onClick={() => navigate('/books')} className="hover:text-white transition cursor-pointer">Browse Books</button></li>
               <li><button onClick={() => navigate('/how-it-works')} className="hover:text-white transition cursor-pointer">How It Works</button></li>
               <li><button onClick={() => navigate('/track-order')} className="hover:text-white transition cursor-pointer">Track Order</button></li>
-              <li><button onClick={() => navigate('/wishlist')} className="hover:text-white transition cursor-pointer">Saved Wishlist</button></li>
               <li><button onClick={() => navigate('/returns-policy')} className="hover:text-white transition cursor-pointer">Returns Policy</button></li>
             </ul>
           </div>
@@ -46,7 +45,6 @@ export default function Footer() {
             <h4 className="font-bold text-white text-sm">Resellers</h4>
             <ul className="space-y-1.5 text-slate-400">
               <li><button onClick={() => navigate('/sell-books')} className="hover:text-white transition cursor-pointer">Sell Your Books</button></li>
-              <li><button onClick={() => navigate('/reseller-program')} className="hover:text-white transition cursor-pointer">Reseller Program</button></li>
               <li><button onClick={() => navigate('/upi-payouts')} className="hover:text-white transition cursor-pointer">UPI Payouts</button></li>
               <li><button onClick={() => navigate('/delivery')} className="hover:text-[#F39800] transition cursor-pointer font-bold flex items-center gap-1"><span>🚚 Delivery Partner Portal</span></button></li>
               <li><button onClick={() => navigate('/admin/login')} className="hover:text-white transition cursor-pointer">Admin Portal</button></li>

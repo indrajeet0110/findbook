@@ -1,40 +1,45 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 
 /**
- * ProtectedRoute Guard with Role-Based Redirection
+ * ProtectedRoute Guard with Strict Role Separation
  * @param {Object} props
- * @param {Array<string>} [props.allowedRoles] - Permitted roles (e.g. ['admin', 'deliveryboy', 'user'])
+ * @param {Array<string>} [props.allowedRoles] - Permitted roles (e.g. ['admin'], ['deliveryboy'], ['user'])
  * @param {boolean} [props.requireAuth=true] - Whether authentication is required
+ * @param {boolean} [props.allowGuest=false] - Whether unauthenticated guests are allowed
  * @param {React.ReactNode} [props.children] - Child elements to render if authorized
  */
-export default function ProtectedRoute({ allowedRoles = [], requireAuth = true, children }) {
+export default function ProtectedRoute({ 
+  allowedRoles = [], 
+  requireAuth = true, 
+  allowGuest = false,
+  children 
+}) {
   const { user, token, showToast } = useApp();
   const location = useLocation();
 
-  // 1. Check Authentication
   const isAuth = Boolean(user && (token || localStorage.getItem('user')));
+  const userRole = (user?.role || 'guest').toLowerCase();
 
-  if (requireAuth && !isAuth) {
-    // Redirect to appropriate login page if unauthenticated
-    if (location.pathname.startsWith('/admin')) {
-      return <Navigate to="/admin/login" state={{ from: location }} replace />;
+  // 1. Unauthenticated Guest Handling
+  if (!isAuth) {
+    if (allowGuest) {
+      return children ? <>{children}</> : null;
     }
-    return <Navigate to="/auth" state={{ from: location }} replace />;
+    if (requireAuth) {
+      if (location.pathname.startsWith('/admin')) {
+        return <Navigate to="/admin/login" state={{ from: location }} replace />;
+      }
+      return <Navigate to="/auth" state={{ from: location }} replace />;
+    }
   }
 
-  // 2. Check Role Permissions & Navigate to Role's Home/Dashboard
+  // 2. Strict Role Permissions Check
   if (allowedRoles.length > 0) {
-    const userRole = (user?.role || 'user').toLowerCase();
-    // Admin has superuser access to all routes and pages
-    const hasPermission = userRole === 'admin' || allowedRoles.map(r => r.toLowerCase()).includes(userRole);
+    const isAllowed = allowedRoles.map(r => r.toLowerCase()).includes(userRole);
 
-    if (!hasPermission) {
-      // Determine destination based on user's active role:
-      // - Users/Customers -> Home Page ('/')
-      // - Admins -> Admin Dashboard ('/admin')
-      // - Riders/Delivery Partners -> Delivery Portal ('/delivery-portal')
+    if (!isAllowed) {
       let targetPath = '/';
       let roleLabel = 'Home page';
 
@@ -43,13 +48,13 @@ export default function ProtectedRoute({ allowedRoles = [], requireAuth = true, 
         roleLabel = 'Admin Dashboard';
       } else if (userRole === 'deliveryboy' || userRole === 'rider' || userRole === 'delivery') {
         targetPath = '/delivery-portal';
-        roleLabel = 'Delivery Partner Dashboard';
+        roleLabel = 'Delivery Partner Portal';
       } else {
         targetPath = '/';
-        roleLabel = 'Home';
+        roleLabel = 'Marketplace';
       }
 
-      // Avoid looping if user is already on that path
+      // Avoid loop if already on target path
       if (location.pathname !== targetPath) {
         showToast(
           `Access restricted: Redirected to your <strong>${roleLabel}</strong>`,

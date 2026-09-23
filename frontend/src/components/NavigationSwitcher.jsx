@@ -13,7 +13,7 @@ export default function NavigationSwitcher() {
 
   const navItems = [
     { path: '/', label: 'Home', icon: Home },
-    { path: '/catalog', label: 'Catalog', icon: Grid },
+    { path: '/books', label: 'Books', icon: Grid },
     { path: '/product', label: 'Product', icon: BookOpen },
     { path: '/checkout', label: 'Checkout', icon: CreditCard },
     { path: '/sell-books', label: 'Sell Books', icon: DollarSign },

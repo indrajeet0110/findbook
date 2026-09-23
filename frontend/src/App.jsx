@@ -1,74 +1,79 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
 import ToastNotification from './components/ToastNotification';
 import ProtectedRoute from './components/ProtectedRoute';
 
-// Core Pages
-import HomePage from './pages/HomePage';
-import CatalogPage from './pages/CatalogPage';
-import ProductDetailsPage from './pages/ProductDetailsPage';
-import CheckoutPage from './pages/CheckoutPage';
-import OrderTrackingPage from './pages/OrderTrackingPage';
-import AuthPage from './pages/AuthPage';
-import AdminAuthPage from './pages/AdminAuthPage';
-import AdminDashboardPage from './pages/AdminDashboardPage';
-import DeliveryPartnerPage from './pages/DeliveryPartnerPage';
-import ContactPage from './pages/ContactPage';
-import AboutPage from './pages/AboutPage';
-import TrackOrderPage from './pages/TrackOrderPage';
-import NotificationsPage from './pages/NotificationsPage';
-import SellBookPage from './pages/SellBookPage';
-import ProfilePage from './pages/ProfilePage';
+// Admin Pages
+import AdminAuthPage from './pages/admin/AdminAuthPage';
+import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 
-// Additional Informational Pages
-import HowItWorksPage from './pages/HowItWorksPage';
-import HelpCenterPage from './pages/HelpCenterPage';
-import ReturnsPolicyPage from './pages/ReturnsPolicyPage';
-import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
-import TermsOfUsePage from './pages/TermsOfUsePage';
-import ResellerProgramPage from './pages/ResellerProgramPage';
-import WishlistPage from './pages/WishlistPage';
-import NotFoundPage from './pages/NotFoundPage';
+// Auth Pages
+import AuthPage from './pages/auth/AuthPage';
+
+// Shop Pages
+import HomePage from './pages/shop/HomePage';
+import BooksPage from './pages/shop/BooksPage';
+import ProductDetailsPage from './pages/shop/ProductDetailsPage';
+import CheckoutPage from './pages/shop/CheckoutPage';
+import SellBookPage from './pages/shop/SellBookPage';
+
+// Customer & Tracking Pages
+import ProfilePage from './pages/customer/ProfilePage';
+import OrderTrackingPage from './pages/customer/OrderTrackingPage';
+import TrackOrderPage from './pages/customer/TrackOrderPage';
+import NotificationsPage from './pages/customer/NotificationsPage';
+
+// Delivery Pages
+import DeliveryPartnerPage from './pages/delivery/DeliveryPartnerPage';
+
+// Information & Policy Pages
+import AboutPage from './pages/info/AboutPage';
+import ContactPage from './pages/info/ContactPage';
+import HowItWorksPage from './pages/info/HowItWorksPage';
+import HelpCenterPage from './pages/info/HelpCenterPage';
+import ReturnsPolicyPage from './pages/info/ReturnsPolicyPage';
+import PrivacyPolicyPage from './pages/info/PrivacyPolicyPage';
+import TermsOfUsePage from './pages/info/TermsOfUsePage';
+import NotFoundPage from './pages/info/NotFoundPage';
 
 function MainApp() {
   return (
     <div className="min-h-screen bg-[#FAF9F6]">
       <Routes>
-        {/* ================= PUBLIC ACCESS ROUTES ================= */}
-        <Route path="/" element={<HomePage />} />
-        <Route path="/catalog" element={<CatalogPage />} />
-        <Route path="/product" element={<ProductDetailsPage />} />
-        <Route path="/product/:id" element={<ProductDetailsPage />} />
+        {/* ================= PUBLIC / CUSTOMER MARKETPLACE ACCESS ROUTES ================= */}
+        <Route path="/" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><HomePage /></ProtectedRoute>} />
+        <Route path="/books" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><BooksPage /></ProtectedRoute>} />
+        <Route path="/catalog" element={<Navigate to="/books" replace />} />
+        <Route path="/product" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><ProductDetailsPage /></ProtectedRoute>} />
+        <Route path="/product/:id" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><ProductDetailsPage /></ProtectedRoute>} />
         <Route path="/auth" element={<AuthPage />} />
         <Route path="/admin/login" element={<AdminAuthPage initialMode="login" />} />
         <Route path="/admin/signup" element={<AdminAuthPage initialMode="signup" />} />
-        <Route path="/order/:orderId/tracking" element={<OrderTrackingPage />} />
-        <Route path="/tracking" element={<OrderTrackingPage />} />
-        <Route path="/tracking/:orderId" element={<OrderTrackingPage />} />
-        <Route path="/order-tracking" element={<OrderTrackingPage />} />
-        <Route path="/order-tracking/:orderId" element={<OrderTrackingPage />} />
-        <Route path="/track-order" element={<TrackOrderPage />} />
-        <Route path="/contact-us" element={<ContactPage />} />
-        <Route path="/about" element={<AboutPage />} />
-        <Route path="/how-it-works" element={<HowItWorksPage />} />
-        <Route path="/help" element={<HelpCenterPage />} />
-        <Route path="/help-center" element={<HelpCenterPage />} />
-        <Route path="/returns" element={<ReturnsPolicyPage />} />
-        <Route path="/returns-policy" element={<ReturnsPolicyPage />} />
-        <Route path="/privacy" element={<PrivacyPolicyPage />} />
-        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-        <Route path="/terms" element={<TermsOfUsePage />} />
-        <Route path="/terms-of-use" element={<TermsOfUsePage />} />
-        <Route path="/reseller-program" element={<ResellerProgramPage />} />
-        <Route path="/upi-payouts" element={<ResellerProgramPage />} />
-        <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/order/:orderId/tracking" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><OrderTrackingPage /></ProtectedRoute>} />
+        <Route path="/tracking" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><OrderTrackingPage /></ProtectedRoute>} />
+        <Route path="/tracking/:orderId" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><OrderTrackingPage /></ProtectedRoute>} />
+        <Route path="/order-tracking" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><OrderTrackingPage /></ProtectedRoute>} />
+        <Route path="/order-tracking/:orderId" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><OrderTrackingPage /></ProtectedRoute>} />
+        <Route path="/track-order" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><TrackOrderPage /></ProtectedRoute>} />
+        <Route path="/contact-us" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><ContactPage /></ProtectedRoute>} />
+        <Route path="/about" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><AboutPage /></ProtectedRoute>} />
+        <Route path="/how-it-works" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><HowItWorksPage /></ProtectedRoute>} />
+        <Route path="/help" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><HelpCenterPage /></ProtectedRoute>} />
+        <Route path="/help-center" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><HelpCenterPage /></ProtectedRoute>} />
+        <Route path="/returns" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><ReturnsPolicyPage /></ProtectedRoute>} />
+        <Route path="/returns-policy" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><ReturnsPolicyPage /></ProtectedRoute>} />
+        <Route path="/privacy" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><PrivacyPolicyPage /></ProtectedRoute>} />
+        <Route path="/privacy-policy" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><PrivacyPolicyPage /></ProtectedRoute>} />
+        <Route path="/terms" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><TermsOfUsePage /></ProtectedRoute>} />
+        <Route path="/terms-of-use" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><TermsOfUsePage /></ProtectedRoute>} />
+        <Route path="/notifications" element={<ProtectedRoute allowedRoles={['user']} allowGuest={true} requireAuth={false}><NotificationsPage /></ProtectedRoute>} />
 
         {/* ================= USER / CUSTOMER PROTECTED ROUTES ================= */}
         <Route
           path="/checkout"
           element={
-            <ProtectedRoute allowedRoles={['user', 'admin']}>
+            <ProtectedRoute allowedRoles={['user']} requireAuth={true}>
               <CheckoutPage />
             </ProtectedRoute>
           }
@@ -76,7 +81,7 @@ function MainApp() {
         <Route
           path="/sell-books"
           element={
-            <ProtectedRoute allowedRoles={['user', 'admin']}>
+            <ProtectedRoute allowedRoles={['user']} requireAuth={true}>
               <SellBookPage />
             </ProtectedRoute>
           }
@@ -84,16 +89,8 @@ function MainApp() {
         <Route
           path="/profile"
           element={
-            <ProtectedRoute allowedRoles={['user', 'admin']}>
+            <ProtectedRoute allowedRoles={['user']} requireAuth={true}>
               <ProfilePage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/wishlist"
-          element={
-            <ProtectedRoute allowedRoles={['user', 'admin']}>
-              <WishlistPage />
             </ProtectedRoute>
           }
         />
@@ -102,7 +99,7 @@ function MainApp() {
         <Route
           path="/delivery"
           element={
-            <ProtectedRoute allowedRoles={['deliveryboy', 'admin']}>
+            <ProtectedRoute allowedRoles={['deliveryboy']} requireAuth={true}>
               <DeliveryPartnerPage />
             </ProtectedRoute>
           }
@@ -110,7 +107,7 @@ function MainApp() {
         <Route
           path="/delivery-portal"
           element={
-            <ProtectedRoute allowedRoles={['deliveryboy', 'admin']}>
+            <ProtectedRoute allowedRoles={['deliveryboy']} requireAuth={true}>
               <DeliveryPartnerPage />
             </ProtectedRoute>
           }
@@ -118,7 +115,7 @@ function MainApp() {
         <Route
           path="/delivery-dashboard"
           element={
-            <ProtectedRoute allowedRoles={['deliveryboy', 'admin']}>
+            <ProtectedRoute allowedRoles={['deliveryboy']} requireAuth={true}>
               <DeliveryPartnerPage />
             </ProtectedRoute>
           }
@@ -128,7 +125,7 @@ function MainApp() {
         <Route
           path="/admin"
           element={
-            <ProtectedRoute allowedRoles={['admin']}>
+            <ProtectedRoute allowedRoles={['admin']} requireAuth={true}>
               <AdminDashboardPage />
             </ProtectedRoute>
           }
@@ -136,7 +133,7 @@ function MainApp() {
         <Route
           path="/admin/:tab"
           element={
-            <ProtectedRoute allowedRoles={['admin']}>
+            <ProtectedRoute allowedRoles={['admin']} requireAuth={true}>
               <AdminDashboardPage />
             </ProtectedRoute>
           }

@@ -17,6 +17,8 @@ router.post('/create', createContactMessage);
 // Queries & Admin management endpoints
 router.get('/', getContactMessages);
 router.get('/:id', getContactMessageById);
+router.put('/:id', updateContactMessageStatus);
+router.patch('/:id', updateContactMessageStatus);
 router.patch('/:id/status', updateContactMessageStatus);
 router.delete('/:id', deleteContactMessage);
 

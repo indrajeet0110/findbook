@@ -101,6 +101,8 @@ export const login = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Please provide both email and password' });
     }
 
+    const identifier = (email || '').trim();
+
     let user = await User.findOne({
       $or: [
         { email: { $regex: new RegExp(`^${identifier}$`, 'i') } },
@@ -386,12 +388,69 @@ export const getProfile = async (req, res) => {
   try {
     const user = await User.findById(req.user._id).select('-password -refreshToken');
     if (user) {
-      res.json(user);
+      res.json({ success: true, user });
     } else {
       res.status(404).json({ success: false, message: 'User not found' });
     }
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Update user profile
+// @route   PUT /api/auth/profile OR PATCH /api/auth/profile
+export const updateProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const { firstName, lastName, name, phone, email, password } = req.body;
+
+    if (firstName !== undefined) user.firstName = firstName.trim();
+    if (lastName !== undefined) user.lastName = lastName.trim();
+    if (name !== undefined) user.name = name.trim();
+    else if (firstName || lastName) {
+      user.name = `${user.firstName || ''} ${user.lastName || ''}`.trim();
+    }
+
+    if (phone !== undefined) user.phone = phone.trim();
+
+    if (email && email.trim().toLowerCase() !== user.email) {
+      const existing = await User.findOne({ email: email.trim().toLowerCase() });
+      if (existing && existing._id.toString() !== user._id.toString()) {
+        return res.status(400).json({ success: false, message: 'Email already in use by another account' });
+      }
+      user.email = email.trim().toLowerCase();
+    }
+
+    if (password && password.trim().length >= 6) {
+      const salt = await bcrypt.genSalt(10);
+      user.password = await bcrypt.hash(password, salt);
+    }
+
+    const updatedUser = await user.save();
+
+    res.json({
+      success: true,
+      message: 'Profile updated successfully!',
+      user: {
+        _id: updatedUser._id,
+        name: updatedUser.name,
+        firstName: updatedUser.firstName,
+        lastName: updatedUser.lastName,
+        email: updatedUser.email,
+        phone: updatedUser.phone,
+        role: updatedUser.role,
+        department: updatedUser.department,
+        empId: updatedUser.empId,
+        createdAt: updatedUser.createdAt
+      }
+    });
+  } catch (error) {
+    console.error('Error in updateProfile:', error);
+    res.status(500).json({ success: false, message: error.message || 'Server error while updating profile' });
   }
 };
 
@@ -402,5 +461,6 @@ export default {
   adminLogin,
   refreshAccessToken,
   logout,
-  getProfile
+  getProfile,
+  updateProfile
 };

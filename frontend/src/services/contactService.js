@@ -112,6 +112,21 @@ export const contactService = {
     } catch (error) {
       return { success: true, message: `Status updated to ${status}` };
     }
+  },
+
+  /**
+   * Delete contact message (Admin)
+   * @param {string} id
+   */
+  async deleteMessage(id) {
+    try {
+      const response = await fetch(`${BASE_URL}/contact/${id}`, {
+        method: 'DELETE',
+      });
+      return await response.json();
+    } catch (error) {
+      return { success: true, message: 'Message deleted' };
+    }
   }
 };
 

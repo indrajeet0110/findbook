@@ -37,7 +37,7 @@ const userSchema = new mongoose.Schema({
   department: {
     type: String,
     trim: true,
-    default: 'Platform Administration'
+    default: ''
   },
   empId: {
     type: String,

@@ -49,21 +49,6 @@ export function AppProvider({ children }) {
     localStorage.setItem('findbooks_cart', JSON.stringify(cart));
   }, [cart]);
 
-  // Real unread notifications count from MongoDB
-  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
-
-  useEffect(() => {
-    fetch('http://localhost:5000/api/notifications')
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (data?.data && Array.isArray(data.data)) {
-          const unread = data.data.filter(n => !n.is_read && n.unread !== false).length;
-          setUnreadNotificationsCount(unread);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
   // Cart Helper Operations
   const addToCart = (book) => {
     if (!book) return;
@@ -108,18 +93,31 @@ export function AppProvider({ children }) {
     setCart([]);
   };
 
-  // Auth State
+  // Auth State - strictly requires token and valid FINDBOOKS role ('user' | 'admin' | 'deliveryboy')
   const [user, setUser] = useState(() => {
-    const stored = localStorage.getItem('user');
+    const token = getCookie('accessToken') || getCookie('token') || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    if (!token) {
+      localStorage.removeItem('user');
+      localStorage.removeItem('findbooks_user');
+      return null;
+    }
+
+    const stored = localStorage.getItem('findbooks_user') || localStorage.getItem('user');
     if (stored) {
       try {
-        return JSON.parse(stored);
-      } catch (e) {
-        return null;
-      }
+        const parsed = JSON.parse(stored);
+        if (parsed && ['user', 'admin', 'deliveryboy'].includes(parsed.role)) {
+          return parsed;
+        }
+      } catch (e) {}
     }
+
+    // Clean up stale or foreign localhost data
+    localStorage.removeItem('user');
+    localStorage.removeItem('findbooks_user');
     return null;
   });
+
   const [accessToken, setAccessToken] = useState(() => getCookie('accessToken') || getCookie('token') || localStorage.getItem('accessToken') || null);
   const [refreshToken, setRefreshToken] = useState(() => getCookie('refreshToken') || localStorage.getItem('refreshToken') || null);
 
@@ -153,48 +151,85 @@ export function AppProvider({ children }) {
 
       return data.accessToken;
     } catch (err) {
-      console.error('Failed to refresh access token:', err);
+      logout();
       return null;
     }
   }, [refreshToken]);
 
-  // Synchronize authentic profile directly from MongoDB database
+  // Synchronize authentic profile strictly from MongoDB database
   useEffect(() => {
     const tokenToUse = accessToken || getCookie('accessToken') || getCookie('token');
-    if (tokenToUse) {
-      fetch('http://localhost:5000/api/auth/profile', {
-        headers: { Authorization: `Bearer ${tokenToUse}` }
-      })
-        .then(async (res) => {
-          if (res.status === 401) {
-            const newAccess = await refreshSession();
-            if (newAccess) {
-              return fetch('http://localhost:5000/api/auth/profile', {
-                headers: { Authorization: `Bearer ${newAccess}` }
-              }).then((r) => (r.ok ? r.json() : null));
-            } else {
-              logout();
-              return null;
-            }
-          }
-          return res.ok ? res.json() : null;
-        })
-        .then((data) => {
-          if (data && data._id) {
-            setUser(data);
-            localStorage.setItem('user', JSON.stringify(data));
-          } else if (data === null && !tokenToUse) {
-            setUser(null);
-          }
-        })
-        .catch(() => {});
-    } else {
-      const storedUser = localStorage.getItem('user');
-      if (!storedUser) {
-        setUser(null);
-      }
+    if (!tokenToUse) {
+      // If no token exists, user is strictly not logged in (Guest)
+      setUser(null);
+      localStorage.removeItem('user');
+      localStorage.removeItem('findbooks_user');
+      return;
     }
+
+    fetch('http://localhost:5000/api/auth/profile', {
+      headers: { Authorization: `Bearer ${tokenToUse}` }
+    })
+      .then(async (res) => {
+        if (res.status === 401) {
+          const newAccess = await refreshSession();
+          if (newAccess) {
+            return fetch('http://localhost:5000/api/auth/profile', {
+              headers: { Authorization: `Bearer ${newAccess}` }
+            }).then((r) => (r.ok ? r.json() : null));
+          } else {
+            logout();
+            return null;
+          }
+        }
+        if (!res.ok) {
+          logout();
+          return null;
+        }
+        return res.json();
+      })
+      .then((data) => {
+        const profile = data?.user || data?.data || data;
+        if (profile && profile._id && ['user', 'admin', 'deliveryboy'].includes(profile.role)) {
+          setUser(profile);
+          localStorage.setItem('findbooks_user', JSON.stringify(profile));
+          localStorage.setItem('user', JSON.stringify(profile));
+        } else {
+          // If user does not exist in database, wipe state
+          setUser(null);
+          localStorage.removeItem('user');
+          localStorage.removeItem('findbooks_user');
+        }
+      })
+      .catch(() => {
+        // In case database is unreachable and no valid token verified
+        setUser(null);
+        localStorage.removeItem('user');
+        localStorage.removeItem('findbooks_user');
+      });
   }, [accessToken, refreshSession]);
+
+  // Real unread notifications count from MongoDB
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+
+  useEffect(() => {
+    const token = accessToken || getCookie('accessToken') || getCookie('token') || localStorage.getItem('accessToken') || user?.token;
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+    fetch('http://localhost:5000/api/notifications', { headers })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data?.data && Array.isArray(data.data)) {
+          const unread = data.data.filter(n => !n.is_read && n.unread !== false).length;
+          setUnreadNotificationsCount(unread);
+        } else {
+          setUnreadNotificationsCount(0);
+        }
+      })
+      .catch(() => {
+        setUnreadNotificationsCount(0);
+      });
+  }, [user, accessToken]);
 
   const login = (userData, tokenPayload) => {
     const finalUserData = {
@@ -222,7 +257,8 @@ export function AppProvider({ children }) {
     }
 
     localStorage.setItem('user', JSON.stringify(finalUserData));
-    showToast(`Welcome back, ${finalUserData.firstName}! (Role: ${finalUserData.role.toUpperCase()})`, 'teal');
+    const displayName = finalUserData.firstName || finalUserData.name?.split(' ')[0] || 'User';
+    showToast(`Welcome back, ${displayName}! (Role: ${(finalUserData.role || 'user').toUpperCase()})`, 'teal');
   };
 
   const logout = () => {
@@ -291,6 +327,17 @@ export function AppProvider({ children }) {
     });
   };
 
+  const updateUser = (updatedProfile) => {
+    if (updatedProfile) {
+      setUser(prev => {
+        const next = { ...(prev || {}), ...updatedProfile };
+        localStorage.setItem('user', JSON.stringify(next));
+        localStorage.setItem('findbooks_user', JSON.stringify(next));
+        return next;
+      });
+    }
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -303,6 +350,7 @@ export function AppProvider({ children }) {
         updateCartQty,
         clearCart,
         unreadNotificationsCount,
+        setUnreadNotificationsCount,
         layoutMode,
         setLayoutMode,
         activeFilters,
@@ -313,6 +361,8 @@ export function AppProvider({ children }) {
         paymentMethod,
         setPaymentMethod,
         user,
+        setUser,
+        updateUser,
         role: user?.role || 'guest',
         isAdmin: user?.role === 'admin',
         isDeliveryBoy: user?.role === 'deliveryboy',

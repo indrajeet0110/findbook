@@ -6,7 +6,8 @@ import {
   adminLogin,
   refreshAccessToken,
   logout,
-  getProfile
+  getProfile,
+  updateProfile
 } from '../controllers/authController.js';
 import { protect } from '../middleware/auth.js';
 
@@ -24,5 +25,7 @@ router.post('/admin/login', adminLogin);
 router.post('/refresh', refreshAccessToken);
 router.post('/logout', logout);
 router.get('/profile', protect, getProfile);
+router.put('/profile', protect, updateProfile);
+router.patch('/profile', protect, updateProfile);
 
 export default router;

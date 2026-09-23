@@ -4,12 +4,87 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>FINDBOOKS — Used & New Textbooks Marketplace</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src * 'unsafe-inline' 'unsafe-eval' blob:; style-src * 'unsafe-inline'; img-src * data: blob:; connect-src * ws: wss:; font-src * data:;" />
+    <title>FINDBOOKS — New & Used books Marketplace</title>
 
-    <!-- Google Fonts -->
+    <!-- Early Console Silencer for third-party extensions and widgets -->
+    <script>
+      (function() {
+        const suppressTerms = [
+          'Floto',
+          'FloatingWidget',
+          'pendingDiffSession',
+          'Content Script Loaded',
+          'Design QA',
+          'content-CWkwxtIs',
+          'Slow network is detected',
+          'Download the React DevTools',
+          'message channel closed'
+        ];
+
+        function matchesSuppression(args) {
+          try {
+            for (let i = 0; i < args.length; i++) {
+              const arg = args[i];
+              let str = '';
+              if (typeof arg === 'string') {
+                str = arg;
+              } else if (arg && typeof arg === 'object') {
+                try { str = JSON.stringify(arg); } catch (e) { str = String(arg); }
+              } else {
+                str = String(arg);
+              }
+              for (let j = 0; j < suppressTerms.length; j++) {
+                if (str.includes(suppressTerms[j])) return true;
+              }
+            }
+          } catch (e) {}
+          return false;
+        }
+
+        const methods = ['log', 'info', 'warn', 'error', 'debug', 'trace'];
+        methods.forEach(function(method) {
+          if (console && typeof console[method] === 'function') {
+            const original = console[method].bind(console);
+            const wrapped = function() {
+              if (!matchesSuppression(arguments)) {
+                original.apply(console, arguments);
+              }
+            };
+            try {
+              Object.defineProperty(console, method, {
+                value: wrapped,
+                writable: true,
+                configurable: true
+              });
+            } catch (e) {
+              console[method] = wrapped;
+            }
+          }
+        });
+
+        window.addEventListener('unhandledrejection', function(e) {
+          const text = String((e && e.reason && e.reason.message) || (e && e.reason) || '');
+          if (suppressTerms.some(term => text.includes(term))) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        }, true);
+
+        window.addEventListener('error', function(e) {
+          const text = String((e && e.message) || (e && e.filename) || '');
+          if (suppressTerms.some(term => text.includes(term))) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        }, true);
+      })();
+    </script>
+
+    <!-- Google Fonts Preconnect & Stylesheet -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600;1,700&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,600;1,700&display=swap" rel="stylesheet">
   </head>
   <body class="bg-[#FAF9F6] text-[#1C2526] antialiased selection:bg-[#F39800]/20 selection:text-[#08343A]">
     <div id="root"></div>
