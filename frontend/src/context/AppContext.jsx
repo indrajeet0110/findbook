@@ -66,7 +66,7 @@ export function AppProvider({ children }) {
         title: book.title || 'Book',
         price: Number(book.expected_price || book.price || 0),
         origPrice: Number(book.original_price || book.orig || book.price || 0),
-        condition: book.condition || book.cond || 'Good',
+        book_type: book.book_type || 'reseller',
         seller: book.seller_id?.firstName ? `${book.seller_id.firstName} ${book.seller_id.lastName || ''}`.trim() : 'Verified Seller',
         coverBg: book.color || 'bg-teal-800',
         qty: 1

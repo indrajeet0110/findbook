@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { contactService } from '../../services';
+import { cachedFetch, clientCache } from '../../utils/cache';
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -97,7 +98,7 @@ export default function AdminDashboardPage() {
     title: '',
     author_or_publisher: '',
     category_id: '',
-    condition: 'LIKE NEW',
+    book_type: 'reseller',
     original_price: '',
     expected_price: '',
     image_front_url: '',
@@ -129,8 +130,8 @@ export default function AdminDashboardPage() {
         fetch('http://localhost:5000/api/admin/deliveries').then(r => r.json()),
         fetch('http://localhost:5000/api/admin/returns').then(r => r.json()),
         fetch('http://localhost:5000/api/admin/reports').then(r => r.json()),
-        fetch('http://localhost:5000/api/categories/tree').then(r => r.json()),
-        fetch('http://localhost:5000/api/books').then(r => r.json()),
+        cachedFetch('http://localhost:5000/api/categories/tree', {}, { ttl: 600, tag: 'categories' }),
+        cachedFetch('http://localhost:5000/api/books', {}, { ttl: 180, tag: 'books' }),
         contactService.getMessages()
       ]);
 
@@ -298,6 +299,7 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Error');
 
+      clientCache.invalidate('categories');
       showToast(`Category <strong>${categoryFormData.name}</strong> ${editingCategory ? 'updated' : 'created'}!`, 'teal');
       await loadData();
     } catch (err) {
@@ -311,6 +313,7 @@ export default function AdminDashboardPage() {
     if (!window.confirm(`Delete "${cat.name}" and all its filter groups & options?`)) return;
     try {
       await fetch(`http://localhost:5000/api/categories/${cat._id || cat.id}`, { method: 'DELETE' });
+      clientCache.invalidate('categories');
       showToast(`Category <strong>${cat.name}</strong> removed`, 'orange');
       await loadData();
     } catch (err) {
@@ -446,7 +449,7 @@ export default function AdminDashboardPage() {
       title: '',
       author_or_publisher: '',
       category_id: categoriesList[0]?._id || '',
-      condition: 'LIKE NEW',
+      book_type: 'reseller',
       original_price: '',
       expected_price: '',
       image_front_url: '',
@@ -471,7 +474,7 @@ export default function AdminDashboardPage() {
       title: book.title || '',
       author_or_publisher: book.author_or_publisher || book.author || '',
       category_id: book.category_id?._id || book.category_id || categoriesList[0]?._id || '',
-      condition: book.condition || book.cond || 'LIKE NEW',
+      book_type: book.book_type || 'reseller',
       original_price: book.original_price || book.orig || '',
       expected_price: book.expected_price || book.price || '',
       image_front_url: book.image_front_url || '',
@@ -1013,7 +1016,7 @@ export default function AdminDashboardPage() {
                       <th className="py-3 px-3">TITLE &amp; AUTHOR</th>
                       <th className="py-3 px-3">CATEGORY</th>
                       <th className="py-3 px-3">DYNAMIC FILTER MAPPINGS</th>
-                      <th className="py-3 px-3">CONDITION</th>
+                      <th className="py-3 px-3">TYPE</th>
                       <th className="py-3 px-3">PRICE / MRP</th>
                       <th className="py-3 px-3">STATUS</th>
                       <th className="py-3 px-3 text-right">ACTIONS</th>
@@ -1056,7 +1059,15 @@ export default function AdminDashboardPage() {
                                 )}
                               </div>
                             </td>
-                            <td className="px-3 font-semibold text-slate-700">{book.condition}</td>
+                            <td className="px-3">
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
+                                (book.book_type || 'reseller').toLowerCase() === 'new'
+                                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                  : 'bg-amber-50 text-amber-700 border border-amber-200'
+                              }`}>
+                                {(book.book_type || 'reseller').toLowerCase() === 'new' ? 'new' : 'resell'}
+                              </span>
+                            </td>
                             <td className="px-3">
                               <div className="font-black text-slate-900">₹{book.expected_price}</div>
                               {book.original_price && (
@@ -1938,16 +1949,14 @@ export default function AdminDashboardPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-bold text-slate-700">Condition *</label>
+                  <label className="font-bold text-slate-700">Book Type *</label>
                   <select
-                    value={bookFormData.condition}
-                    onChange={(e) => setBookFormData({ ...bookFormData, condition: e.target.value })}
+                    value={bookFormData.book_type || 'reseller'}
+                    onChange={(e) => setBookFormData({ ...bookFormData, book_type: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                   >
-                    <option value="NEW">Brand New / Sealed</option>
-                    <option value="LIKE NEW">Like New (Unmarked)</option>
-                    <option value="GOOD">Good (Light Use)</option>
-                    <option value="ACCEPTABLE">Acceptable (Highlighted/Readable)</option>
+                    <option value="reseller">Reseller Listing (resell)</option>
+                    <option value="new">Brand New (new)</option>
                   </select>
                 </div>
 
@@ -1991,14 +2000,57 @@ export default function AdminDashboardPage() {
                 </div>
 
                 <div className="space-y-1.5 sm:col-span-2">
-                  <label className="font-bold text-slate-700">Book Cover Image URL</label>
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-slate-700">Book Cover Image</label>
+                    <label className="text-xs bg-[#0B444C] text-white font-bold px-3 py-1 rounded-lg cursor-pointer hover:bg-[#08343A] transition flex items-center gap-1.5">
+                      <span>☁ Upload to Cloudinary</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = async () => {
+                            try {
+                              showToast('Uploading image to Cloudinary...', 'teal');
+                              const res = await fetch('http://localhost:5000/api/upload/image', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ image: reader.result, folder: 'findbooks/books' })
+                              });
+                              const data = await res.json();
+                              if (data.success && data.data?.secure_url) {
+                                setBookFormData(prev => ({ ...prev, image_front_url: data.data.secure_url }));
+                                showToast('Cloudinary image uploaded successfully!', 'teal');
+                              } else {
+                                setBookFormData(prev => ({ ...prev, image_front_url: reader.result }));
+                                showToast(data.message || 'Image attached locally', 'orange');
+                              }
+                            } catch (err) {
+                              setBookFormData(prev => ({ ...prev, image_front_url: reader.result }));
+                              showToast('Image attached locally', 'teal');
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+                  </div>
                   <input
                     type="url"
-                    placeholder="https://images.unsplash.com/photo-..."
+                    placeholder="https://... or click 'Upload to Cloudinary' above"
                     value={bookFormData.image_front_url}
                     onChange={(e) => setBookFormData({ ...bookFormData, image_front_url: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                   />
+                  {bookFormData.image_front_url && (
+                    <div className="flex items-center gap-2 pt-1 text-[11px] text-slate-500">
+                      <img src={bookFormData.image_front_url} alt="Cover Preview" className="w-8 h-10 object-cover rounded border" />
+                      <span className="truncate max-w-sm">{bookFormData.image_front_url}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 

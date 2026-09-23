@@ -8,6 +8,7 @@ import {
   ChevronRight, Edit3, Clock, CheckCircle2, Truck, Plus,
   X, Trash2, Check, Shield, Save, ExternalLink
 } from 'lucide-react';
+import { ProfilePageSkeleton } from '../../components/skeletons';
 
 export default function ProfilePage() {
   const { user, logout, showToast, accessToken, updateUser } = useApp();
@@ -227,6 +228,16 @@ export default function ProfilePage() {
       showToast('Failed to remove book listing', 'orange');
     }
   };
+
+  if (isLoading && myOrders.length === 0 && myAddresses.length === 0) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] text-slate-800 pb-20 sm:pb-0 font-sans">
+        <Header />
+        <ProfilePageSkeleton />
+        <Footer />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800 pb-20 sm:pb-0 font-sans">

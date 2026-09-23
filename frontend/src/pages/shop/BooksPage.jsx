@@ -1,10 +1,12 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import Header from '../../components/Header';
 import CategorySubnav from '../../components/CategorySubnav';
 import Footer from '../../components/Footer';
 import { Grid, List, X, SlidersHorizontal, BookOpen, Star, ShieldCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { cachedFetch } from '../../utils/cache';
+import { BookCardSkeleton } from '../../components/skeletons';
 
 export default function BooksPage() {
   const navigate = useNavigate();
@@ -20,22 +22,18 @@ export default function BooksPage() {
   const [categoryTree, setCategoryTree] = useState([]);
   const [books, setBooks] = useState([]);
   const [selectedFilterOptionIds, setSelectedFilterOptionIds] = useState([]);
-  const [selectedConditions, setSelectedConditions] = useState([]);
   const [maxPriceFilter, setMaxPriceFilter] = useState(1000);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Load real categories and books from MongoDB
+  // Load real categories and books from MongoDB with instant in-memory cache
   useEffect(() => {
     async function loadBooksData() {
       try {
         setIsLoading(true);
-        const [treeRes, booksRes] = await Promise.all([
-          fetch('http://localhost:5000/api/categories/tree'),
-          fetch('http://localhost:5000/api/books')
+        const [treeData, booksData] = await Promise.all([
+          cachedFetch('http://localhost:5000/api/categories/tree', {}, { ttl: 600, tag: 'categories' }),
+          cachedFetch('http://localhost:5000/api/books', {}, { ttl: 180, tag: 'books' })
         ]);
-
-        const treeData = await treeRes.json();
-        const booksData = await booksRes.json();
 
         if (treeData?.data) {
           setCategoryTree(treeData.data);
@@ -58,17 +56,10 @@ export default function BooksPage() {
     );
   };
 
-  const toggleConditionFilter = (cond) => {
-    setSelectedConditions(prev => 
-      prev.includes(cond) ? prev.filter(c => c !== cond) : [...prev, cond]
-    );
-  };
-
   const handleClearFilters = () => {
     setSelectedBookType('ALL');
     setSelectedCategoryId('ALL');
     setSelectedFilterOptionIds([]);
-    setSelectedConditions([]);
     setMaxPriceFilter(1000);
     clearAllFilters();
   };
@@ -99,15 +90,7 @@ export default function BooksPage() {
       if (!hasMatch) return false;
     }
 
-    // 3. Condition Filter
-    if (selectedConditions.length > 0) {
-      const bCond = (book.condition || book.cond || '').toUpperCase();
-      if (!selectedConditions.some(c => bCond.includes(c.toUpperCase()))) {
-        return false;
-      }
-    }
-
-    // 4. Price Filter
+    // Price Filter
     const price = Number(book.expected_price || book.price || 0);
     if (price > maxPriceFilter) return false;
 
@@ -230,29 +213,6 @@ export default function BooksPage() {
               </div>
             </div>
 
-            {/* Condition Filters */}
-            <div className="space-y-2.5 pt-2 border-t border-slate-100">
-              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Condition
-              </h3>
-              <div className="space-y-1.5 text-xs">
-                {['Brand New', 'Like New', 'Good', 'Fair'].map(cond => {
-                  const isChecked = selectedConditions.includes(cond);
-                  return (
-                    <label key={cond} className="flex items-center gap-2 cursor-pointer text-slate-600 hover:text-slate-900">
-                      <input 
-                        type="checkbox" 
-                        checked={isChecked}
-                        onChange={() => toggleConditionFilter(cond)}
-                        className="rounded text-[#0B444C] focus:ring-[#0B444C]"
-                      />
-                      <span>{cond}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-
             {/* Sub-Filters from Category Filter Groups */}
             {activeCategoryTree.map(cat => (
               (cat.filterGroups || []).map(group => {
@@ -357,7 +317,7 @@ export default function BooksPage() {
               </div>
 
               {/* Active Filter Tag Chips */}
-              {(selectedCategoryId !== 'ALL' || selectedConditions.length > 0 || selectedFilterOptionIds.length > 0) && (
+              {(selectedCategoryId !== 'ALL' || selectedFilterOptionIds.length > 0) && (
                 <div className="flex flex-wrap items-center gap-2">
                   {selectedCategoryId !== 'ALL' && (
                     <span className="inline-flex items-center gap-1.5 bg-[#08343A]/10 text-[#08343A] text-xs font-bold px-3 py-1 rounded-full border border-[#08343A]/20">
@@ -367,15 +327,6 @@ export default function BooksPage() {
                       </button>
                     </span>
                   )}
-
-                  {selectedConditions.map(cond => (
-                    <span key={cond} className="inline-flex items-center gap-1.5 bg-[#08343A]/10 text-[#08343A] text-xs font-bold px-3 py-1 rounded-full border border-[#08343A]/20">
-                      <span>Condition: {cond}</span>
-                      <button onClick={() => toggleConditionFilter(cond)} className="hover:text-rose-600 cursor-pointer">
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </span>
-                  ))}
 
                   <button
                     onClick={handleClearFilters}
@@ -388,13 +339,17 @@ export default function BooksPage() {
 
               {/* Books Cards Grid / List */}
               {isLoading ? (
-                <div className="flex justify-center items-center py-20 text-slate-400">Loading verified books...</div>
+                <div className={layoutMode === 'grid' ? 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4' : 'space-y-4'}>
+                  {[...Array(8)].map((_, i) => (
+                    <BookCardSkeleton key={i} layoutMode={layoutMode} />
+                  ))}
+                </div>
               ) : filteredBooks.length === 0 ? (
                 <div className="py-20 bg-white rounded-3xl border border-slate-200 text-center space-y-3 p-8">
                   <BookOpen className="w-10 h-10 text-slate-300 mx-auto" />
                   <h3 className="text-base font-extrabold text-slate-800">No books found matching criteria</h3>
                   <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                    Try adjusting or clearing your category or condition filters to view more books.
+                    Try adjusting or clearing your filters to view more books.
                   </p>
                   <div className="pt-2 flex items-center justify-center gap-3">
                     <button
@@ -418,10 +373,11 @@ export default function BooksPage() {
                     const author = book.author || book.author_or_publisher || 'Author / Publisher';
                     const price = Number(book.expected_price || book.price || 0);
                     const origPrice = Number(book.original_price || book.orig || price);
-                    const condition = book.condition || book.cond || 'GOOD';
+                    const isNew = (book.book_type || 'reseller').toLowerCase() === 'new';
+                    const bookTag = isNew ? 'new' : 'resell';
                     const color = book.color || 'bg-slate-800';
                     const rating = book.rating || null;
-                    const reviews = book.reviews || 0;
+                    const reviews = book.reviews ? String(book.reviews) : '0';
                     const discount = book.disc || (origPrice > price ? `${Math.round(((origPrice - price) / origPrice) * 100)}% OFF` : null);
 
                     return (
@@ -437,14 +393,23 @@ export default function BooksPage() {
                             layoutMode === 'list' ? 'w-full sm:w-48 rounded-xl shrink-0' : 'w-full'
                           }`}
                         >
-                          <span className="text-[10px] font-extrabold uppercase bg-black/20 backdrop-blur-xs px-2 py-0.5 rounded w-max">
-                            {author}
-                          </span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-extrabold uppercase bg-black/20 backdrop-blur-xs px-2 py-0.5 rounded w-max">
+                              {author}
+                            </span>
+                            <span className={`text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                              isNew
+                                ? 'bg-blue-600 text-white shadow-xs'
+                                : 'bg-[#F39800] text-slate-950 shadow-xs'
+                            }`}>
+                              {bookTag}
+                            </span>
+                          </div>
                           <h3 className="font-bold text-base leading-tight group-hover:scale-105 transition transform line-clamp-2">
                             {title}
                           </h3>
                           {discount && (
-                            <span className="absolute top-2 right-2 bg-[#F39800] text-slate-950 font-black text-[10px] px-2 py-0.5 rounded-full">
+                            <span className="absolute bottom-2 right-2 bg-[#F39800] text-slate-950 font-black text-[10px] px-2 py-0.5 rounded-full">
                               {discount}
                             </span>
                           )}
@@ -462,7 +427,7 @@ export default function BooksPage() {
                               <span className="bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded text-[10px]">
                                 {rating}
                               </span>
-                              {reviews > 0 && <span className="text-slate-400 font-medium">({reviews})</span>}
+                              {reviews !== '0' && reviews !== '' && <span className="text-slate-400 font-medium">({reviews})</span>}
                             </div>
                           )}
 
@@ -474,13 +439,15 @@ export default function BooksPage() {
                           </div>
 
                           <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px]">
-                            <span className="text-emerald-600 font-bold">● {condition}</span>
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              (book.book_type || 'reseller').toLowerCase() === 'new'
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                              isNew
                                 ? 'bg-blue-50 text-blue-700 border border-blue-200'
                                 : 'bg-amber-50 text-amber-700 border border-amber-200'
                             }`}>
-                              {(book.book_type || 'reseller').toLowerCase() === 'new' ? 'New Book' : 'Reseller Book'}
+                              {bookTag}
+                            </span>
+                            <span className="text-slate-400 font-medium text-[10px]">
+                              {isNew ? 'Brand New' : 'Reseller'}
                             </span>
                           </div>
                         </div>

@@ -27,6 +27,8 @@ import contactRoutes from './routes/contact.js';
 import categoryRoutes from './routes/categories.js';
 import adminRoutes from './routes/admin.js';
 import deliveryRoutes from './routes/delivery.js';
+import uploadRoutes from './routes/upload.js';
+import mapRoutes from './routes/map.js';
 
 // Connect to MongoDB
 connectDB();
@@ -38,15 +40,18 @@ app.use(cors({
   origin: '*',
   credentials: true
 }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '25mb' }));
+app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+
+import { memoryCache } from './utils/cache.js';
 
 // Health Check Endpoint
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'online',
     timestamp: new Date().toISOString(),
-    service: 'FINDBOOKS Backend API'
+    service: 'FINDBOOKS Backend API',
+    cache: memoryCache.getStats()
   });
 });
 
@@ -61,6 +66,8 @@ app.use('/api/contact-messages', contactRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/delivery', deliveryRoutes);
+app.use('/api/upload', uploadRoutes);
+app.use('/api/map', mapRoutes);
 
 // 404 Route Handler for undefined endpoints
 app.use((req, res, next) => {

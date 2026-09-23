@@ -270,11 +270,9 @@ export const getAdminReports = async (req, res) => {
       })
     );
 
-    const conditionStats = [
-      { condition: 'Brand New', count: await Book.countDocuments({ condition: 'NEW' }) },
-      { condition: 'Like New', count: await Book.countDocuments({ condition: 'LIKE NEW' }) },
-      { condition: 'Good', count: await Book.countDocuments({ condition: 'GOOD' }) },
-      { condition: 'Acceptable', count: await Book.countDocuments({ condition: 'ACCEPTABLE' }) }
+    const bookTypeStats = [
+      { type: 'New Books', count: await Book.countDocuments({ book_type: 'new' }) },
+      { type: 'Reseller Books', count: await Book.countDocuments({ book_type: 'reseller' }) }
     ];
 
     const orders = await Order.find().sort({ createdAt: -1 }).limit(10);
@@ -283,7 +281,8 @@ export const getAdminReports = async (req, res) => {
       success: true,
       data: {
         categoryStats,
-        conditionStats,
+        bookTypeStats,
+        conditionStats: bookTypeStats,
         recentActivity: orders
       }
     });

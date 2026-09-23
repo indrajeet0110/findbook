@@ -1,9 +1,11 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
+import TomTomMap from '../../components/TomTomMap';
 import { Phone, Download, HelpCircle, Star, Copy, Check, MapPin, Package, Truck, ArrowLeft } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { OrderTrackingSkeleton } from '../../components/skeletons';
 
 export default function OrderTrackingPage() {
   const { showToast, user } = useApp();
@@ -88,6 +90,16 @@ export default function OrderTrackingPage() {
   const currentOrderNum = order?.order_number || orderId || '';
   const orderTotal = order?.total_amount || 0;
   const payMethod = order?.payment_method || 'Online';
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] text-slate-800">
+        <Header />
+        <OrderTrackingSkeleton />
+        <Footer />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800">
@@ -189,6 +201,30 @@ export default function OrderTrackingPage() {
               </div>
             </div>
 
+            {/* TomTom Live Delivery Map Display */}
+            <TomTomMap
+              center={[72.5714, 23.0225]}
+              zoom={13}
+              title={`TomTom Live Delivery Map • Order #${currentOrderNum}`}
+              height="280px"
+              markers={[
+                {
+                  lng: 72.5850,
+                  lat: 23.0330,
+                  label: order?.delivery_agent_name || 'Delivery Partner',
+                  color: '#F39800',
+                  popup: `🚴 <strong>${order?.delivery_agent_name || 'Delivery Partner'}</strong><br/>Out for delivery (~35 min away in Ahmedabad)`
+                },
+                {
+                  lng: 72.5640,
+                  lat: 23.0180,
+                  label: 'Delivery Address',
+                  color: '#0B444C',
+                  popup: `🏠 <strong>Delivery Destination</strong><br/>${order?.delivery_address_id?.address || order?.delivery_address?.address || 'Customer Doorstep, Ahmedabad'}`
+                }
+              ]}
+            />
+
             {/* Timeline */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
               <h3 className="font-extrabold text-base text-[#0B393E]">Shipment Timeline</h3>
@@ -257,7 +293,13 @@ export default function OrderTrackingPage() {
                       <div className="flex-1 min-w-0">
                         <h4 className="font-bold text-slate-900 truncate">{it.title}</h4>
                         <p className="text-slate-500 text-[11px]">Qty {it.qty || 1} &middot; {it.seller || 'Verified Seller'}</p>
-                        <span className="text-[10px] font-bold text-emerald-700">● {it.condition || 'GOOD'}</span>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider inline-block mt-0.5 ${
+                          (it.book_type || 'reseller').toLowerCase() === 'new'
+                            ? 'bg-blue-50 text-blue-700'
+                            : 'bg-amber-50 text-amber-700'
+                        }`}>
+                          {(it.book_type || 'reseller').toLowerCase() === 'new' ? 'new' : 'resell'}
+                        </span>
                       </div>
                       <div className="font-black text-slate-900 shrink-0">
                         ₹{(it.price || 0) * (it.qty || 1)}

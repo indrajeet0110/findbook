@@ -6,6 +6,8 @@ import Footer from '../../components/Footer';
 import { Check, Plus, ShieldCheck, Truck, RotateCcw, Heart, ArrowRight, TrendingUp } from 'lucide-react';
 
 import { useNavigate } from 'react-router-dom';
+import { cachedFetch } from '../../utils/cache';
+import { BookCardSkeleton } from '../../components/skeletons';
 
 export default function HomePage() {
   const { user, showToast } = useApp();
@@ -36,10 +38,9 @@ export default function HomePage() {
   const [trendingBooks, setTrendingBooks] = useState([]);
   const [isLoadingBooks, setIsLoadingBooks] = useState(true);
 
-  // Fetch real catalog books from database
+  // Fetch real catalog books from database with instant in-memory cache
   useEffect(() => {
-    fetch('http://localhost:5000/api/books')
-      .then(res => res.json())
+    cachedFetch('http://localhost:5000/api/books', {}, { ttl: 180, tag: 'books' })
       .then(data => {
         const list = Array.isArray(data) ? data : (data.data || []);
         setTrendingBooks(list.slice(0, 5));
@@ -137,8 +138,15 @@ export default function HomePage() {
                       </div>
                       <div className="text-2xl font-black text-[#F39800]">₹{trendingBooks[0].expected_price || 210}</div>
                     </div>
-                    <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-full flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> {trendingBooks[0].condition || 'GOOD'}
+                    <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full flex items-center gap-1.5 ${
+                      (trendingBooks[0].book_type || 'reseller').toLowerCase() === 'new'
+                        ? 'bg-blue-500/20 text-blue-300 border border-blue-400/30'
+                        : 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
+                    }`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${
+                        (trendingBooks[0].book_type || 'reseller').toLowerCase() === 'new' ? 'bg-blue-400' : 'bg-amber-400'
+                      }`}></span>
+                      {(trendingBooks[0].book_type || 'reseller').toLowerCase() === 'new' ? 'new' : 'resell'}
                     </span>
                   </div>
                 </div>
@@ -224,7 +232,11 @@ export default function HomePage() {
           </div>
 
           {isLoadingBooks ? (
-            <div className="py-12 text-center text-slate-400 text-xs">Loading live books...</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+              {[...Array(5)].map((_, i) => (
+                <BookCardSkeleton key={i} layoutMode="grid" />
+              ))}
+            </div>
           ) : trendingBooks.length === 0 ? (
             <div className="py-12 bg-white rounded-2xl border border-slate-200 text-center space-y-2 p-6">
               <p className="text-sm font-bold text-slate-700">No books available yet.</p>
@@ -241,7 +253,8 @@ export default function HomePage() {
               {trendingBooks.map((book) => {
                 const bookPrice = book.expected_price ?? book.price ?? 0;
                 const bookOrig = book.original_price ?? book.orig ?? bookPrice;
-                const bookCond = book.condition || book.cond || 'Good';
+                const isNew = (book.book_type || 'reseller').toLowerCase() === 'new';
+                const bookTag = isNew ? 'new' : 'resell';
                 const bookMeta = book.author_or_publisher || book.author || 'General';
                 const bookDisc = book.disc || `${Math.round(((bookOrig - bookPrice) / (bookOrig || 1)) * 100)}% OFF`;
                 const bookColor = book.color || 'bg-teal-700';
@@ -255,13 +268,24 @@ export default function HomePage() {
                       onClick={() => navigate(`/product/${book._id || book.id}`)}
                       className={`p-6 ${bookColor} text-white relative cursor-pointer min-h-[160px] flex flex-col justify-between`}
                     >
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-black/20 backdrop-blur-xs px-2 py-0.5 rounded w-max">
-                        {bookMeta}
-                      </span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wider bg-black/20 backdrop-blur-xs px-2 py-0.5 rounded w-max">
+                          {bookMeta}
+                        </span>
+                        <span className={`text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                          isNew
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'bg-[#F39800] text-slate-950 shadow-xs'
+                        }`}>
+                          {bookTag}
+                        </span>
+                      </div>
                       <h4 className="font-bold text-base group-hover:scale-105 transition transform line-clamp-2">{book.title}</h4>
-                      <span className="absolute top-2 right-2 bg-[#F39800] text-slate-950 font-black text-[10px] px-2 py-0.5 rounded-full">
-                        {bookDisc}
-                      </span>
+                      {bookDisc && (
+                        <span className="absolute bottom-2 right-2 bg-[#F39800] text-slate-950 font-black text-[10px] px-2 py-0.5 rounded-full">
+                          {bookDisc}
+                        </span>
+                      )}
                     </div>
 
                     <div className="p-4 space-y-3">
@@ -272,7 +296,7 @@ export default function HomePage() {
                       {book.rating && (
                         <div className="flex items-center justify-between text-xs">
                           <span className="bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded text-[10px]">{book.rating}</span>
-                          {book.reviews > 0 && <span className="text-slate-400 font-medium">({book.reviews})</span>}
+                          {book.reviews && String(book.reviews) !== '0' && <span className="text-slate-400 font-medium">({book.reviews})</span>}
                         </div>
                       )}
 
@@ -284,8 +308,14 @@ export default function HomePage() {
                       </div>
 
                       <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px]">
-                        <span className="text-emerald-600 font-bold">● {bookCond}</span>
-                        <span className="text-slate-400">{book.status || 'Active'}</span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                          isNew
+                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                        }`}>
+                          {bookTag}
+                        </span>
+                        <span className="text-slate-400 text-[11px] font-medium">{book.status || 'Active'}</span>
                       </div>
                     </div>
                   </div>
@@ -311,7 +341,7 @@ export default function HomePage() {
               <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-1">
                 <span className="text-[#F39800] font-black text-lg">01</span>
                 <h4 className="font-bold text-sm">List your book</h4>
-                <p className="text-xs text-slate-300">Add photos &amp; condition. Takes 2 minutes.</p>
+                <p className="text-xs text-slate-300">Add photos &amp; details. Takes 2 minutes.</p>
               </div>
 
               <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-1">

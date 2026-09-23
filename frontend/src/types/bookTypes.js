@@ -5,7 +5,7 @@
  * @property {string} author
  * @property {number} price
  * @property {number} originalPrice
- * @property {string} [condition]
+ * @property {'new'|'reseller'} [book_type]
  * @property {string} [category]
  * @property {string} [image]
  */

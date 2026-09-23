@@ -4,8 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import {
   Truck, Navigation, Phone, CheckCircle2, Clock, MapPin, Package,
   DollarSign, RefreshCw, KeyRound, Check, X, LogOut, Search,
-  UserCheck, ShieldCheck, PhoneCall, AlertCircle, ArrowUpRight, Menu
+  UserCheck, ShieldCheck, PhoneCall, AlertCircle, ArrowUpRight, Menu, Map as MapIcon
 } from 'lucide-react';
+import TomTomMap from '../../components/TomTomMap';
 
 export default function DeliveryPartnerPage() {
   const { user, logout, showToast } = useApp();
@@ -15,6 +16,7 @@ export default function DeliveryPartnerPage() {
   const [activeTab, setActiveTab] = useState('active'); // 'active' | 'completed' | 'cod' | 'profile'
   const [searchQuery, setSearchQuery] = useState('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [showTomTomMap, setShowTomTomMap] = useState(true);
   const [deliveryTasks, setDeliveryTasks] = useState([]);
   const [completedTasks, setCompletedTasks] = useState([]);
   const [metrics, setMetrics] = useState({
@@ -365,12 +367,33 @@ export default function DeliveryPartnerPage() {
         {/* ================= TAB 1: ACTIVE DELIVERIES ================= */}
         {activeTab === 'active' && (
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">
               <div>
                 <h3 className="font-extrabold text-base text-slate-900">Assigned Book Deliveries ({deliveryTasks.length})</h3>
                 <p className="text-xs text-slate-500">Contact customer, navigate to address, and verify OTP on delivery</p>
               </div>
+              <button
+                onClick={() => setShowTomTomMap(!showTomTomMap)}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+              >
+                <MapIcon className="w-3.5 h-3.5 text-[#0B444C]" />
+                <span>{showTomTomMap ? 'Hide TomTom Map' : 'Show TomTom Map'}</span>
+              </button>
             </div>
+
+            {showTomTomMap && (
+              <TomTomMap
+                center={[72.5714, 23.0225]}
+                zoom={12}
+                height="280px"
+                title="TomTom Logistics Fleet & Delivery Routes"
+                markers={[
+                  { lng: 72.5714, lat: 23.0225, label: 'Ahmedabad Logistics Hub', color: '#0B444C', popup: '🏬 <strong>FINDBOOKS Ahmedabad Central Hub</strong>' },
+                  { lng: 72.5850, lat: 23.0330, label: 'Delivery Courier Active', color: '#F39800', popup: '🚴 <strong>Active Delivery Agent</strong>' },
+                  { lng: 72.5500, lat: 23.0150, label: 'Student Pickup Point', color: '#10B981', popup: '📦 <strong>Books Reseller Pickup</strong>' }
+                ]}
+              />
+            )}
 
             {deliveryTasks.length === 0 ? (
               <div className="py-16 text-center bg-slate-50 rounded-2xl border border-slate-200 p-8 space-y-2">

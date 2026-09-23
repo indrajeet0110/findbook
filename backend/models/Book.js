@@ -19,10 +19,6 @@ const bookSchema = new mongoose.Schema({
     required: true,
     trim: true
   },
-  condition: {
-    type: String,
-    trim: true
-  },
   original_price: {
     type: Number,
     required: true
@@ -66,16 +62,17 @@ const bookSchema = new mongoose.Schema({
   orig: {
     type: Number
   },
-  cond: {
-    type: String
-  },
   rating: {
     type: String,
     default: '0.0★'
   },
   reviews: {
-    type: Number,
-    default: 0
+    type: String,
+    default: '0'
+  },
+  review: {
+    type: String,
+    default: ''
   },
   color: {
     type: String,
@@ -96,8 +93,6 @@ bookSchema.pre('save', function (next) {
   if (this.price != null && this.expected_price == null) this.expected_price = this.price;
   if (this.original_price != null && this.orig == null) this.orig = this.original_price;
   if (this.orig != null && this.original_price == null) this.original_price = this.orig;
-  if (this.condition && !this.cond) this.cond = this.condition;
-  if (this.cond && !this.condition) this.condition = this.cond;
   if (typeof next === 'function') next();
 });
 

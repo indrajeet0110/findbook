@@ -126,42 +126,6 @@ export const getOrderByNumber = async (req, res) => {
     }).populate('delivery_address_id').populate('buyer_id', 'firstName lastName email phone');
 
     if (!order) {
-      // Fallback mock order if searching for default test order ORD-94821
-      if (identifier.toUpperCase().includes('ORD')) {
-        return res.json({
-          success: true,
-          data: {
-            order_number: identifier.toUpperCase(),
-            order_status: 'CONFIRMED',
-            payment_method: 'UPI',
-            payment_status: 'PAID',
-            total_amount: 540,
-            delivery_eta: new Date(Date.now() + 2 * 864e5),
-            delivery_agent_name: 'Ramesh Kumar (Shadowfax)',
-            delivery_agent_phone: '+91 98765 43210',
-            createdAt: new Date(),
-            items: [
-              {
-                book_id: {
-                  title: 'Concepts of Physics (Vol 1 & 2 Combo)',
-                  author: 'Dr. H.C. Verma',
-                  condition: 'Like New',
-                  price: 420,
-                  orig: 950,
-                  image_front_url: 'https://images.unsplash.com/photo-1532012197267-da84d127e765?q=80&w=600&auto=format&fit=crop'
-                },
-                price_at_purchase: 420
-              }
-            ],
-            delivery_address: {
-              address: 'Flat 402, Green Valley Heights, Sector 62',
-              city: 'Noida',
-              state: 'Uttar Pradesh',
-              pincode: '201301'
-            }
-          }
-        });
-      }
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 

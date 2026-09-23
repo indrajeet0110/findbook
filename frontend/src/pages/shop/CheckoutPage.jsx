@@ -333,8 +333,12 @@ export default function CheckoutPage() {
                         <p className="text-xs text-slate-500 mt-0.5">Seller: {item.seller || 'Verified Seller'}</p>
 
                         <div className="mt-3 flex items-center gap-4 flex-wrap">
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">
-                            {item.condition || 'GOOD'}
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
+                            (item.book_type || 'reseller').toLowerCase() === 'new'
+                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                              : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}>
+                            {(item.book_type || 'reseller').toLowerCase() === 'new' ? 'new' : 'resell'}
                           </span>
 
                           <div className="flex items-center gap-2 text-xs text-slate-600">

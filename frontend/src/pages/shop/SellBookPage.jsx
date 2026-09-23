@@ -4,6 +4,8 @@ import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import { useApp } from '../../context/AppContext';
 import { Check, UploadCloud, BookOpen, MapPin, Sparkles, Tag, ShieldCheck, Image as ImageIcon, Info, Trash2 } from 'lucide-react';
+import { cachedFetch, clientCache } from '../../utils/cache';
+import { SellBookPageSkeleton } from '../../components/skeletons';
 
 export default function SellBookPage() {
   const { showToast, user } = useApp();
@@ -13,6 +15,7 @@ export default function SellBookPage() {
 
   // Real Database Categories & Filter Groups Tree State
   const [categories, setCategories] = useState([]);
+  const [isLoadingCategories, setIsLoadingCategories] = useState(true);
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [selectedFilterOptionIds, setSelectedFilterOptionIds] = useState([]);
 
@@ -20,19 +23,50 @@ export default function SellBookPage() {
   const [bookData, setBookData] = useState({
     title: '',
     author_or_publisher: '',
-    condition: 'LIKE NEW',
     original_price: '',
     expected_price: ''
   });
 
-  // Images state matching schema (Front, Back, Price Verification MRP Page)
   const [images, setImages] = useState({
     image_front_url: '',
     image_back_url: '',
     price_page_image_url: ''
   });
+  const [uploadingField, setUploadingField] = useState(null);
 
   const [bookErrors, setBookErrors] = useState({});
+
+  const handleFileUpload = async (e, fieldName) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64Data = reader.result;
+      setUploadingField(fieldName);
+      try {
+        const res = await fetch('http://localhost:5000/api/upload/image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: base64Data, folder: 'findbooks/books' })
+        });
+        const data = await res.json();
+        if (data.success && data.data?.secure_url) {
+          setImages(prev => ({ ...prev, [fieldName]: data.data.secure_url }));
+          showToast('Image uploaded to Cloudinary successfully!', 'teal');
+        } else {
+          setImages(prev => ({ ...prev, [fieldName]: base64Data }));
+          showToast(data.message || 'Image attached locally', 'orange');
+        }
+      } catch (err) {
+        setImages(prev => ({ ...prev, [fieldName]: base64Data }));
+        showToast('Image attached locally', 'teal');
+      } finally {
+        setUploadingField(null);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   // Address Details State (Empty inputs - no dummy data)
   const [pickupAddress, setPickupAddress] = useState({
@@ -44,10 +78,9 @@ export default function SellBookPage() {
   });
   const [addressErrors, setAddressErrors] = useState({});
 
-  // Load real Category Tree from MongoDB API
+  // Load real Category Tree from MongoDB API with instant in-memory cache
   useEffect(() => {
-    fetch('http://localhost:5000/api/categories/tree')
-      .then(res => res.json())
+    cachedFetch('http://localhost:5000/api/categories/tree', {}, { ttl: 600, tag: 'categories' })
       .then(data => {
         const tree = data?.data || [];
         setCategories(tree);
@@ -57,6 +90,9 @@ export default function SellBookPage() {
       })
       .catch(err => {
         console.warn('Failed to load category tree:', err);
+      })
+      .finally(() => {
+        setIsLoadingCategories(false);
       });
   }, []);
 
@@ -131,7 +167,6 @@ export default function SellBookPage() {
         title: bookData.title.trim(),
         author_or_publisher: bookData.author_or_publisher.trim(),
         category_id: selectedCategoryId,
-        condition: bookData.condition,
         original_price: parseFloat(bookData.original_price),
         expected_price: parseFloat(bookData.expected_price),
         image_front_url: images.image_front_url || '',
@@ -154,6 +189,9 @@ export default function SellBookPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Failed to list book');
 
+      // Invalidate in-memory books cache so the new book listing loads immediately
+      clientCache.invalidate('books');
+
       showToast('🎉 Book listed successfully for sale!', 'teal');
       setTimeout(() => {
         navigate('/books');
@@ -164,6 +202,16 @@ export default function SellBookPage() {
       setIsSubmitting(false);
     }
   };
+
+  if (isLoadingCategories && categories.length === 0) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] text-slate-800 pb-20 sm:pb-0">
+        <Header />
+        <SellBookPageSkeleton />
+        <Footer />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800 pb-20 sm:pb-0">
@@ -255,7 +303,7 @@ export default function SellBookPage() {
                     <BookOpen className="w-4 h-4 text-[#0B444C]" />
                     Book Information
                   </h3>
-                  <p className="text-xs text-slate-500">Enter title, author/publisher, condition and pricing.</p>
+                  <p className="text-xs text-slate-500">Enter title, author/publisher, and pricing.</p>
                 </div>
 
                 <div className="space-y-4">
@@ -334,22 +382,8 @@ export default function SellBookPage() {
                     </div>
                   )}
 
-                  {/* Condition & Prices */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    {/* Condition */}
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">Condition *</label>
-                      <select
-                        value={bookData.condition}
-                        onChange={(e) => setBookData({ ...bookData, condition: e.target.value })}
-                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] font-medium"
-                      >
-                        <option value="LIKE NEW">LIKE NEW (No markings, crisp)</option>
-                        <option value="GOOD">GOOD (Minor wear, complete)</option>
-                        <option value="FAIR">FAIR (Noticeable wear &amp; highlights)</option>
-                      </select>
-                    </div>
-
+                  {/* Prices */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Original Price */}
                     <div className="space-y-1">
                       <label className="text-xs font-bold text-slate-700">Original MRP (₹) *</label>
@@ -392,31 +426,79 @@ export default function SellBookPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {/* Front Cover */}
-                  <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center bg-slate-50 hover:bg-slate-100/80 transition flex flex-col items-center justify-center gap-2 relative">
-                    <span className="text-xs font-bold text-slate-700">Front Cover Photo *</span>
-                    <UploadCloud className="w-6 h-6 text-[#0B444C]" />
-                    <span className="text-[10px] text-slate-500">Shows clear title &amp; cover</span>
-                    {images.image_front_url && (
-                      <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Attached</span>
+                  <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center bg-slate-50 hover:bg-slate-100/80 transition flex flex-col items-center justify-center gap-2 relative min-h-[140px] overflow-hidden group">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFileUpload(e, 'image_front_url')}
+                      className="absolute inset-0 opacity-0 cursor-pointer z-10"
+                      disabled={uploadingField === 'image_front_url'}
+                    />
+                    {uploadingField === 'image_front_url' ? (
+                      <span className="text-xs text-[#0B444C] font-bold animate-pulse">Uploading to Cloudinary...</span>
+                    ) : images.image_front_url ? (
+                      <div className="space-y-1.5 flex flex-col items-center">
+                        <img src={images.image_front_url} alt="Front Cover" className="h-16 w-12 object-cover rounded shadow-xs" />
+                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Front Attached (Click to change)</span>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="text-xs font-bold text-slate-700">Front Cover Photo *</span>
+                        <UploadCloud className="w-6 h-6 text-[#0B444C]" />
+                        <span className="text-[10px] text-slate-500">Shows clear title &amp; cover</span>
+                      </>
                     )}
                   </div>
 
                   {/* Back Cover */}
-                  <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center bg-slate-50 hover:bg-slate-100/80 transition flex flex-col items-center justify-center gap-2 relative">
-                    <span className="text-xs font-bold text-slate-700">Back Cover Photo</span>
-                    <UploadCloud className="w-6 h-6 text-slate-400" />
-                    <span className="text-[10px] text-slate-500">Shows barcode &amp; back condition</span>
+                  <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center bg-slate-50 hover:bg-slate-100/80 transition flex flex-col items-center justify-center gap-2 relative min-h-[140px] overflow-hidden group">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFileUpload(e, 'image_back_url')}
+                      className="absolute inset-0 opacity-0 cursor-pointer z-10"
+                      disabled={uploadingField === 'image_back_url'}
+                    />
+                    {uploadingField === 'image_back_url' ? (
+                      <span className="text-xs text-[#0B444C] font-bold animate-pulse">Uploading to Cloudinary...</span>
+                    ) : images.image_back_url ? (
+                      <div className="space-y-1.5 flex flex-col items-center">
+                        <img src={images.image_back_url} alt="Back Cover" className="h-16 w-12 object-cover rounded shadow-xs" />
+                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Back Attached (Click to change)</span>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="text-xs font-bold text-slate-700">Back Cover Photo</span>
+                        <UploadCloud className="w-6 h-6 text-slate-400" />
+                        <span className="text-[10px] text-slate-500">Shows barcode &amp; back cover</span>
+                      </>
+                    )}
                   </div>
 
                   {/* Price Page Image (MRP Verification as in Schema) */}
-                  <div className="border-2 border-dashed border-[#F39800]/60 bg-[#F39800]/5 rounded-xl p-4 text-center hover:bg-[#F39800]/10 transition flex flex-col items-center justify-center gap-2 relative">
-                    <span className="text-xs font-bold text-slate-900 flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#F39800]" /> MRP / Price Page *
-                    </span>
-                    <UploadCloud className="w-6 h-6 text-[#F39800]" />
-                    <span className="text-[10px] text-slate-600">Photo of printed MRP for verification</span>
-                    {images.price_page_image_url && (
-                      <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Attached</span>
+                  <div className="border-2 border-dashed border-[#F39800]/60 bg-[#F39800]/5 rounded-xl p-4 text-center hover:bg-[#F39800]/10 transition flex flex-col items-center justify-center gap-2 relative min-h-[140px] overflow-hidden group">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFileUpload(e, 'price_page_image_url')}
+                      className="absolute inset-0 opacity-0 cursor-pointer z-10"
+                      disabled={uploadingField === 'price_page_image_url'}
+                    />
+                    {uploadingField === 'price_page_image_url' ? (
+                      <span className="text-xs text-[#F39800] font-bold animate-pulse">Uploading to Cloudinary...</span>
+                    ) : images.price_page_image_url ? (
+                      <div className="space-y-1.5 flex flex-col items-center">
+                        <img src={images.price_page_image_url} alt="MRP Page" className="h-16 w-12 object-cover rounded shadow-xs" />
+                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ MRP Page Attached (Click to change)</span>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="text-xs font-bold text-slate-900 flex items-center gap-1">
+                          <ShieldCheck className="w-3.5 h-3.5 text-[#F39800]" /> MRP / Price Page *
+                        </span>
+                        <UploadCloud className="w-6 h-6 text-[#F39800]" />
+                        <span className="text-[10px] text-slate-600">Photo of printed MRP for verification</span>
+                      </>
                     )}
                   </div>
                 </div>
@@ -508,8 +590,8 @@ export default function SellBookPage() {
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md space-y-4 sticky top-28">
             <h3 className="font-extrabold text-base text-[#0B393E] border-b border-slate-100 pb-3 flex items-center justify-between">
               <span>Listing Summary</span>
-              <span className="text-[10px] bg-emerald-100 text-emerald-800 font-black px-2 py-0.5 rounded uppercase tracking-wider">
-                {bookData.condition}
+              <span className="text-[10px] bg-amber-100 text-amber-800 font-black px-2 py-0.5 rounded uppercase tracking-wider">
+                RESELL
               </span>
             </h3>
 

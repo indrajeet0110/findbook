@@ -10,7 +10,6 @@ export const getBooks = async (req, res) => {
     const {
       search,
       category,
-      condition,
       minPrice,
       maxPrice,
       sort,
@@ -35,15 +34,6 @@ export const getBooks = async (req, res) => {
         { title: { $regex: search, $options: 'i' } },
         { author_or_publisher: { $regex: search, $options: 'i' } },
         { author: { $regex: search, $options: 'i' } }
-      ];
-    }
-
-    // Condition filter
-    if (condition) {
-      const conditions = condition.split(',');
-      query.$or = [
-        { condition: { $in: conditions.map(c => new RegExp(c, 'i')) } },
-        { cond: { $in: conditions.map(c => new RegExp(c, 'i')) } }
       ];
     }
 
@@ -140,7 +130,6 @@ export const createBook = async (req, res) => {
       title,
       author,
       author_or_publisher,
-      condition,
       original_price,
       expected_price,
       image_front_url,
@@ -163,8 +152,6 @@ export const createBook = async (req, res) => {
       title,
       author_or_publisher: author_or_publisher || author || 'Unknown Author',
       author: author || author_or_publisher || 'Unknown Author',
-      condition: condition || 'Good',
-      cond: condition || 'Good',
       original_price: origPrice,
       orig: origPrice,
       expected_price: expPrice,

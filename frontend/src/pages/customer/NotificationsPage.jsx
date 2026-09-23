@@ -1,8 +1,9 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import { Bell, Package, Tag, Info, Check, CheckCircle2, Trash2 } from 'lucide-react';
+import { NotificationsSkeleton } from '../../components/skeletons';
 
 export default function NotificationsPage() {
   const { showToast, user, setUnreadNotificationsCount } = useApp();
@@ -97,6 +98,16 @@ export default function NotificationsPage() {
   };
 
   const unreadCount = notifs.filter(n => !n.is_read && n.unread !== false).length;
+
+  if (isLoading && notifs.length === 0) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] text-slate-800 flex flex-col">
+        <Header />
+        <NotificationsSkeleton />
+        <Footer />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800 flex flex-col">

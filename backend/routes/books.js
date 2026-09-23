@@ -12,21 +12,22 @@ import {
   deleteBookFilterMapping
 } from '../controllers/bookController.js';
 import { protect } from '../middleware/auth.js';
+import { cacheResponse, invalidateCache } from '../utils/cache.js';
 
 const router = express.Router();
 
-// Public routes
-router.get('/', getBooks);
-router.get('/mappings', getBookFilterMappings);
-router.get('/mappings/:id', getBookFilterMappingById);
-router.post('/mappings', createBookFilterMapping);
-router.delete('/mappings/:id', deleteBookFilterMapping);
+// Public routes with in-memory caching
+router.get('/', cacheResponse(180, 'books'), getBooks);
+router.get('/mappings', cacheResponse(300, 'books'), getBookFilterMappings);
+router.get('/mappings/:id', cacheResponse(300, 'books'), getBookFilterMappingById);
+router.post('/mappings', invalidateCache('books'), createBookFilterMapping);
+router.delete('/mappings/:id', invalidateCache('books'), deleteBookFilterMapping);
 router.get('/seller/my-listings', protect, getMyListings);
-router.get('/:id', getBookById);
+router.get('/:id', cacheResponse(180, 'books'), getBookById);
 
-// Book CRUD routes
-router.post('/', createBook);
-router.put('/:id', updateBook);
-router.delete('/:id', deleteBook);
+// Book CRUD routes with automatic cache invalidation
+router.post('/', invalidateCache('books'), createBook);
+router.put('/:id', invalidateCache('books'), updateBook);
+router.delete('/:id', invalidateCache('books'), deleteBook);
 
 export default router;

@@ -6,6 +6,8 @@ import Footer from '../../components/Footer';
 import { Star, Truck, ShieldCheck, ShoppingCart, Zap, CheckCircle2, ChevronRight, Tag } from 'lucide-react';
 
 import { useNavigate, useParams } from 'react-router-dom';
+import { cachedFetch } from '../../utils/cache';
+import { ProductDetailsSkeleton } from '../../components/skeletons';
 
 export default function ProductDetailsPage() {
   const { showToast, setCartCount } = useApp();
@@ -17,6 +19,7 @@ export default function ProductDetailsPage() {
   const [activeTab, setActiveTab] = useState('description');
   const [activeThumb, setActiveThumb] = useState(1);
 
+  // Load product details with in-memory caching for instant load
   useEffect(() => {
     async function loadBookData() {
       try {
@@ -25,17 +28,15 @@ export default function ProductDetailsPage() {
           ? `http://localhost:5000/api/books/${id}`
           : `http://localhost:5000/api/books`;
         
-        const res = await fetch(url);
-        const data = await res.json();
+        const data = await cachedFetch(url, {}, { ttl: 180, tag: 'books' });
         
         if (id && data?.data) {
           setBook(data.data);
         } else if (!id && (data?.data?.length > 0 || Array.isArray(data) && data.length > 0)) {
           const firstBook = data?.data ? data.data[0] : data[0];
           // Fetch full book with mappings
-          const fullRes = await fetch(`http://localhost:5000/api/books/${firstBook._id || firstBook.id}`);
-          const fullData = await fullRes.json();
-          setBook(fullData.data || firstBook);
+          const fullData = await cachedFetch(`http://localhost:5000/api/books/${firstBook._id || firstBook.id}`, {}, { ttl: 180, tag: 'books' });
+          setBook(fullData?.data || firstBook);
         }
       } catch (err) {
         console.warn('Failed to load book product details:', err);
@@ -48,7 +49,8 @@ export default function ProductDetailsPage() {
 
   const price = Number(book?.expected_price || book?.price || 0);
   const origPrice = Number(book?.original_price || book?.orig || price);
-  const condition = book?.condition || book?.cond || 'LIKE NEW';
+  const isNew = (book?.book_type || 'reseller').toLowerCase() === 'new';
+  const bookTag = isNew ? 'new' : 'resell';
   const categoryName = book?.category_id?.name || 'Books';
   const mappings = book?.mappings || [];
 
@@ -67,7 +69,8 @@ export default function ProductDetailsPage() {
       <div className="min-h-screen bg-[#FAF9F6] text-slate-800 pb-20 sm:pb-0">
         <Header />
         <CategorySubnav />
-        <div className="py-24 text-center text-slate-400 font-bold">Loading book details...</div>
+        <ProductDetailsSkeleton />
+        <Footer />
       </div>
     );
   }
@@ -107,7 +110,7 @@ export default function ProductDetailsPage() {
             </div>
 
             <div className="text-[10px] font-mono text-slate-400 border-t border-white/10 pt-4 flex items-center justify-between">
-              <span>{condition}</span>
+              <span className="uppercase font-bold tracking-wider">{bookTag}</span>
               <span>VERIFIED LISTING</span>
             </div>
           </div>
@@ -183,10 +186,10 @@ export default function ProductDetailsPage() {
               </span>
             </div>
 
-            {/* Book Condition Badge */}
+            {/* Book Type Badge */}
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs text-slate-600 flex items-center justify-between">
-              <span>Verified Condition: <strong className="text-emerald-700 font-bold">{condition}</strong></span>
-              <span className="font-bold text-emerald-600">Save ₹{origPrice - price} with used</span>
+              <span>Listing Type: <strong className="text-emerald-700 font-bold uppercase">{bookTag}</strong></span>
+              <span className="font-bold text-emerald-600">{isNew ? 'Brand New Edition' : 'Verified Resale Book'}</span>
             </div>
           </div>
 
@@ -212,13 +215,13 @@ export default function ProductDetailsPage() {
               {activeTab === 'description' && (
                 <div className="space-y-4">
                   <p>
-                    Verified book in <strong>{condition}</strong> condition. Fast doorstep shipping available across India.
+                    Verified <strong className="uppercase">{bookTag}</strong> book. Fast doorstep shipping available across India.
                   </p>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2 font-mono text-[11px]">
                     <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400 block">CATEGORY</span><strong>{categoryName}</strong></div>
                     <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400 block">AUTHOR / PUB</span><strong>{book?.author_or_publisher || 'NCERT'}</strong></div>
-                    <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400 block">CONDITION</span><strong>{condition}</strong></div>
+                    <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400 block">TYPE</span><strong className="uppercase">{bookTag}</strong></div>
                     <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400 block">ORIGINAL MRP</span><strong>₹{origPrice}</strong></div>
                     <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400 block">STATUS</span><strong>{book?.status || 'ACTIVE'}</strong></div>
                     <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400 block">DELIVERY</span><strong>Standard Courier</strong></div>
@@ -231,7 +234,7 @@ export default function ProductDetailsPage() {
                   <tbody>
                     <tr className="border-b border-slate-100 py-2"><td className="py-2 text-slate-400 font-bold">Category</td><td className="py-2 text-slate-800">{categoryName}</td></tr>
                     <tr className="border-b border-slate-100 py-2"><td className="py-2 text-slate-400 font-bold">Author / Publisher</td><td className="py-2 text-slate-800">{book?.author_or_publisher}</td></tr>
-                    <tr className="border-b border-slate-100 py-2"><td className="py-2 text-slate-400 font-bold">Condition</td><td className="py-2 text-slate-800">{condition}</td></tr>
+                    <tr className="border-b border-slate-100 py-2"><td className="py-2 text-slate-400 font-bold">Listing Type</td><td className="py-2 text-slate-800 uppercase">{bookTag}</td></tr>
                     <tr><td className="py-2 text-slate-400 font-bold">Listing Status</td><td className="py-2 text-slate-800">{book?.status || 'ACTIVE'}</td></tr>
                   </tbody>
                 </table>
@@ -267,7 +270,7 @@ export default function ProductDetailsPage() {
             {/* Price Table */}
             <div className="space-y-2 text-xs border-b border-slate-100 pb-4">
               <div className="flex justify-between text-slate-600">
-                <span>Book price ({condition})</span>
+                <span>Book price ({bookTag})</span>
                 <span className="font-bold text-slate-900">₹{price}</span>
               </div>
               <div className="flex justify-between text-emerald-600 font-bold">
@@ -310,7 +313,7 @@ export default function ProductDetailsPage() {
                 <span>Buyer Protection</span>
               </div>
               <p className="text-emerald-800 text-[11px] leading-relaxed">
-                7-day easy returns &middot; Full refund if book doesn't match condition &middot; Razorpay secured payments.
+                7-day easy returns &middot; Full refund guarantee &middot; Razorpay secured payments.
               </p>
             </div>
 
@@ -330,7 +333,7 @@ export default function ProductDetailsPage() {
       {/* Sticky Mobile Buy / Cart Bar */}
       <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 p-3 z-40 lg:hidden shadow-2xl flex items-center justify-between gap-3">
         <div>
-          <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">PRICE ({condition})</div>
+          <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">PRICE ({bookTag})</div>
           <div className="flex items-baseline gap-1.5">
             <span className="text-xl font-black text-slate-900">₹{price}</span>
             {origPrice > price && (

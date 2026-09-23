@@ -1,4 +1,5 @@
 import { APP_CONFIG } from '../config';
+import { cachedFetch, clientCache } from '../utils/cache';
 
 const BASE_URL = APP_CONFIG.apiBaseUrl;
 
@@ -7,6 +8,10 @@ export const apiClient = {
     const res = await fetch(`${BASE_URL}${endpoint}`);
     if (!res.ok) throw new Error(`API Error: ${res.statusText}`);
     return res.json();
+  },
+
+  async getCached(endpoint, ttl = 180, tag = 'general') {
+    return cachedFetch(`${BASE_URL}${endpoint}`, {}, { ttl, tag });
   },
 
   async post(endpoint, data) {
@@ -20,4 +25,5 @@ export const apiClient = {
   },
 };
 
+export { cachedFetch, clientCache };
 export default apiClient;
