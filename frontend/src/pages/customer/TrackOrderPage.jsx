@@ -1,15 +1,17 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import { useApp } from '../../context/AppContext';
 import { Package, Search, ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { SkeletonBase } from '../../components/skeletons';
 
 export default function TrackOrderPage() {
   const { showToast } = useApp();
   const navigate = useNavigate();
   const [orderId, setOrderId] = useState('');
   const [email, setEmail] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
 
   const handleTrack = (e) => {
     e.preventDefault();
@@ -17,11 +19,11 @@ export default function TrackOrderPage() {
       showToast('Please enter an Order ID', 'red');
       return;
     }
-    // Simulate finding order
+    setIsSearching(true);
     showToast(`Finding order <strong>${orderId}</strong>...`, 'teal');
     setTimeout(() => {
       navigate(`/order/${orderId}/tracking`);
-    }, 800);
+    }, 700);
   };
 
   return (
@@ -55,7 +57,17 @@ export default function TrackOrderPage() {
             </p>
           </div>
 
-          <form onSubmit={handleTrack} className="relative z-10 space-y-5">
+          {isSearching ? (
+            <div className="space-y-4 py-4 relative z-10">
+              <SkeletonBase className="h-5 w-48" />
+              <div className="space-y-3 pt-2">
+                <SkeletonBase className="h-12 w-full rounded-xl" />
+                <SkeletonBase className="h-12 w-full rounded-xl" />
+                <SkeletonBase className="h-12 w-full rounded-xl" />
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleTrack} className="relative z-10 space-y-5">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700">Order ID</label>
               <div className="relative">
@@ -90,6 +102,7 @@ export default function TrackOrderPage() {
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
+          )}
 
         </div>
 

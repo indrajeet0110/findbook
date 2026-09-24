@@ -3,7 +3,6 @@ import { MapPin, Navigation, ZoomIn, ZoomOut, RotateCcw, AlertCircle, Compass } 
 
 const TOMTOM_API_KEY =
   import.meta.env.VITE_TOMTOM_API_KEY ||
-  import.meta.env.TOMTOM_API_KEY ||
   '';
 
 /**

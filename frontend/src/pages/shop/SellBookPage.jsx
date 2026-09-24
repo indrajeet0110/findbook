@@ -271,25 +271,33 @@ export default function SellBookPage() {
                   {categories.map((cat) => {
                     const catId = cat._id || cat.id;
                     const isSelected = selectedCategoryId === catId;
+                    const parentCat = cat.parent_id ? categories.find(c => (c._id || c.id) === (cat.parent_id?._id || cat.parent_id)) : null;
                     return (
                       <button
                         key={catId}
                         type="button"
                         onClick={() => handleCategoryChange(catId)}
-                        className={`p-4 rounded-xl border-2 text-left transition cursor-pointer flex flex-col justify-between gap-1 ${isSelected
+                        className={`p-4 rounded-xl border-2 text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${isSelected
                           ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs'
                           : 'border-slate-200 hover:border-slate-300 bg-slate-50/50'
                           }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className={`text-sm font-bold ${isSelected ? 'text-[#0B444C]' : 'text-slate-800'}`}>
-                            {cat.name}
-                          </span>
+                          <div>
+                            {parentCat && (
+                              <span className="text-[10px] text-slate-400 font-bold block uppercase tracking-wider">
+                                {parentCat.name} &rsaquo;
+                              </span>
+                            )}
+                            <span className={`text-sm font-bold ${isSelected ? 'text-[#0B444C]' : 'text-slate-800'}`}>
+                              {cat.name}
+                            </span>
+                          </div>
                           {isSelected && (
-                            <span className="w-5 h-5 rounded-full bg-[#0B444C] text-white text-[10px] flex items-center justify-center font-bold">✓</span>
+                            <span className="w-5 h-5 rounded-full bg-[#0B444C] text-white text-[10px] flex items-center justify-center font-bold shrink-0">✓</span>
                           )}
                         </div>
-                        <span className="text-[11px] text-slate-500">{cat.description || 'Verified study materials and books'}</span>
+                        <span className="text-[11px] text-slate-500 line-clamp-2">{cat.description || 'Verified study materials and books'}</span>
                       </button>
                     );
                   })}

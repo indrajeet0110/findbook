@@ -8,6 +8,7 @@ import {
   Lock, ShoppingBag, AlertCircle
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { CheckoutPageSkeleton } from '../../components/skeletons';
 
 export default function CheckoutPage() {
   const {
@@ -48,12 +49,17 @@ export default function CheckoutPage() {
 
   const [upiId, setUpiId] = useState(user ? `${user.firstName?.toLowerCase() || 'user'}@upi` : '');
   const [isUpiVerified, setIsUpiVerified] = useState(false);
+  const [isLoadingAddress, setIsLoadingAddress] = useState(Boolean(user));
 
   // Load saved address from database if user is logged in
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setIsLoadingAddress(false);
+      return;
+    }
     const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
     if (token) {
+      setIsLoadingAddress(true);
       fetch('http://localhost:5000/api/addresses', {
         headers: { Authorization: `Bearer ${token}` }
       })
@@ -71,7 +77,12 @@ export default function CheckoutPage() {
             });
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          setIsLoadingAddress(false);
+        });
+    } else {
+      setIsLoadingAddress(false);
     }
   }, [user, accessToken]);
 
@@ -203,6 +214,16 @@ export default function CheckoutPage() {
       setIsSubmitting(false);
     }
   };
+
+  if (isLoadingAddress) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] text-slate-800 pb-20 sm:pb-0">
+        <Header />
+        <CheckoutPageSkeleton />
+        <Footer />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800 pb-20 sm:pb-0">

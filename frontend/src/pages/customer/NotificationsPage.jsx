@@ -163,7 +163,7 @@ export default function NotificationsPage() {
                 <Bell className="w-6 h-6" />
               </div>
               <h3 className="font-bold text-slate-700 text-sm">No notifications right now</h3>
-              <p className="text-xs text-slate-400 max-w-sm mx-auto">We'll alert you when there are updates on your listings, deliveries, or board exam discounts.</p>
+              <p className="text-xs text-slate-400 max-w-sm mx-auto">We'll alert you when there are updates on your listings, orders, or delivery status.</p>
             </div>
           ) : (
             notifs.map((notif) => {

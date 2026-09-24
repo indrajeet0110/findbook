@@ -3,8 +3,12 @@ import { useApp } from '../../context/AppContext';
 import Header from '../../components/Header';
 import CategorySubnav from '../../components/CategorySubnav';
 import Footer from '../../components/Footer';
-import { Check, Plus, ShieldCheck, Truck, RotateCcw, Heart, ArrowRight, TrendingUp } from 'lucide-react';
-
+import BookCard from '../../components/BookCard';
+import {
+  ShieldCheck, Truck, RotateCcw, Zap, ChevronRight, ChevronLeft,
+  ArrowRight, Sparkles, BookOpen, GraduationCap, Award, Compass,
+  TrendingUp, CheckCircle2, ShoppingBag, Plus
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { cachedFetch } from '../../utils/cache';
 import { BookCardSkeleton } from '../../components/skeletons';
@@ -12,9 +16,8 @@ import { BookCardSkeleton } from '../../components/skeletons';
 export default function HomePage() {
   const { user, showToast } = useApp();
   const navigate = useNavigate();
-  const [timeLeft, setTimeLeft] = useState({ days: 2, hours: 14, mins: 32, secs: 8 });
 
-  // On initial app launch, direct authenticated admin to their dashboard while allowing them to view user pages anytime
+  // Admin redirect
   useEffect(() => {
     const hasRedirected = sessionStorage.getItem('findbooks_admin_opened');
     if (user?.role === 'admin' && !hasRedirected) {
@@ -23,374 +26,503 @@ export default function HomePage() {
     }
   }, [user, navigate]);
 
-  // Countdown timer simulation
+  const [books, setBooks] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [isLoadingBooks, setIsLoadingBooks] = useState(true);
+  const [activeSlide, setActiveSlide] = useState(0);
+
+  // Hero carousel slides
+  const heroSlides = [
+    {
+      badge: 'TOP RATED ACADEMIC MARKETPLACE',
+      title: 'Buy New & Used Books at the',
+      highlight: 'Minimum Price',
+      subtitle: 'India\'s verified marketplace for curriculum, college, and entrance exam books. 100% genuine condition guarantee.',
+      primaryBtn: 'Shop Bestsellers',
+      primaryPath: '/books',
+      secondaryBtn: 'Sell Your Books',
+      secondaryPath: '/sell-books',
+      gradient: 'from-[#08343A] via-[#0B444C] to-[#08343A]',
+      accentColor: 'text-[#F39800]'
+    },
+    {
+      badge: 'ZERO LISTING FEES FOR STUDENTS',
+      title: 'Turn Your Old College Books Into',
+      highlight: 'Instant UPI Cash',
+      subtitle: 'Free doorstep pickup across your city. We inspect and verify on collection and transfer funds straight to your UPI.',
+      primaryBtn: 'Start Selling (Free)',
+      primaryPath: '/sell-books',
+      secondaryBtn: 'How It Works',
+      secondaryPath: '/how-it-works',
+      gradient: 'from-[#0A3D44] via-[#0D4E57] to-[#08343A]',
+      accentColor: 'text-amber-400'
+    },
+    {
+      badge: 'HUGE SAVINGS ON EXAM PREP',
+      title: 'Save Up to 70% on Competitive &',
+      highlight: 'Entrance Exam Books',
+      subtitle: 'Curated previous year solved papers, NCERT guides, and coaching modules listed by students and bookstores.',
+      primaryBtn: 'Explore Catalog',
+      primaryPath: '/books',
+      secondaryBtn: 'Browse Resell Deals',
+      secondaryPath: '/books',
+      gradient: 'from-[#0B393E] via-[#105963] to-[#08343A]',
+      accentColor: 'text-[#F39800]'
+    }
+  ];
+
+  // Auto rotate carousel every 5.5s
   useEffect(() => {
     const timer = setInterval(() => {
-      setTimeLeft(prev => {
-        if (prev.secs > 0) return { ...prev, secs: prev.secs - 1 };
-        return { ...prev, secs: 59, mins: prev.mins > 0 ? prev.mins - 1 : 59 };
-      });
-    }, 1000);
+      setActiveSlide(prev => (prev + 1) % heroSlides.length);
+    }, 5500);
     return () => clearInterval(timer);
-  }, []);
+  }, [heroSlides.length]);
 
-
-  const [trendingBooks, setTrendingBooks] = useState([]);
-  const [isLoadingBooks, setIsLoadingBooks] = useState(true);
-
-  // Fetch real catalog books from database with instant in-memory cache
+  // Fetch real books & categories strictly from MongoDB backend API
   useEffect(() => {
-    cachedFetch('http://localhost:5000/api/books', {}, { ttl: 180, tag: 'books' })
-      .then(data => {
-        const list = Array.isArray(data) ? data : (data.data || []);
-        setTrendingBooks(list.slice(0, 5));
+    async function loadCatalog() {
+      try {
+        setIsLoadingBooks(true);
+        const [booksRes, catRes] = await Promise.all([
+          cachedFetch('http://localhost:5000/api/books', {}, { ttl: 180, tag: 'books' }),
+          cachedFetch('http://localhost:5000/api/categories', {}, { ttl: 600, tag: 'categories' })
+        ]);
+
+        const booksList = Array.isArray(booksRes) ? booksRes : (booksRes?.data || []);
+        const catsList = Array.isArray(catRes) ? catRes : (catRes?.data || []);
+
+        setBooks(booksList);
+        setCategories(catsList);
+      } catch (err) {
+        console.warn('Failed to load books catalog on home:', err);
+      } finally {
         setIsLoadingBooks(false);
-      })
-      .catch(err => {
-        console.warn('Failed to load books from backend:', err);
-        setTrendingBooks([]);
-        setIsLoadingBooks(false);
-      });
+      }
+    }
+    loadCatalog();
   }, []);
+
+  // Filter book segments strictly based on real database records
+  const trendingBooks = books.slice(0, 5);
+  const resellBooks = books.filter(b => (b.book_type || 'reseller').toLowerCase() === 'reseller').slice(0, 5);
+  const newBooks = books.filter(b => (b.book_type || 'reseller').toLowerCase() === 'new').slice(0, 5);
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-slate-800">
-
+    <div className="min-h-screen bg-[#FAF9F6] text-slate-800 flex flex-col font-sans">
       <Header />
       <CategorySubnav />
 
-      {/* Hero Section */}
-      <section className="bg-gradient-to-b from-[#08343A] via-[#0B444C] to-[#08343A] text-white py-16 px-4 overflow-hidden relative">
-        <div className="max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-
-          {/* Left Column */}
-          <div className="space-y-6">
-          
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold leading-tight tracking-tight">
-              Buy new or used books at <em className="font-serif-italic text-[#F39800] not-italic">the minimum price</em>. Sell your old books.
-            </h1>
-
-            <p className="text-slate-300 text-sm md:text-base leading-relaxed max-w-xl">
-              India's trusted marketplace for books (CBSE / ICSE) and general literature. Easy returns &middot; Direct UPI payouts to resellers.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-4 pt-2">
-              <button
-                onClick={() => navigate('/books')}
-                className="px-6 py-3.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-extrabold text-sm rounded-full shadow-lg shadow-[#F39800]/25 transition cursor-pointer flex items-center gap-2"
-              >
-                Shop Books &rarr;
-              </button>
-
-              <button
-                onClick={() => navigate('/auth')}
-                className="px-6 py-3.5 bg-white/10 hover:bg-white/20 text-white font-bold text-sm rounded-full backdrop-blur-xs border border-white/20 transition cursor-pointer flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                Sell Your Books
-              </button>
-            </div>
-
-            {/* Badges */}
-            <div className="pt-6 grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-white/10 text-xs text-slate-300">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>100% Verified sellers</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Truck className="w-4 h-4 text-[#F39800]" />
-                <span>Delivery in 2–4 days</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <RotateCcw className="w-4 h-4 text-sky-400" />
-                <span>7-day easy returns</span>
-              </div>
-            </div>
+      {/* Top Value Strip */}
+      <div className="bg-[#08343A] text-slate-200 border-b border-white/10 text-xs py-2 px-4 hidden sm:block">
+        <div className="max-w-[1360px] mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-6">
+            <span className="flex items-center gap-1.5 text-slate-300">
+              <Truck className="w-3.5 h-3.5 text-[#F39800]" />
+              <strong>Free Delivery</strong> on orders over ₹499
+            </span>
+            <span className="flex items-center gap-1.5 text-slate-300">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <strong>100% Genuine</strong> Checked Listings
+            </span>
+            <span className="flex items-center gap-1.5 text-slate-300">
+              <RotateCcw className="w-3.5 h-3.5 text-sky-400" />
+              <strong>7-Day</strong> Easy Replacement
+            </span>
           </div>
+          <div className="flex items-center gap-4 text-[11px] font-semibold">
+            <button onClick={() => navigate('/track-order')} className="hover:text-[#F39800] transition cursor-pointer">
+              Track Order
+            </button>
+            <span className="text-slate-600">|</span>
+            <button onClick={() => navigate('/sell-books')} className="hover:text-[#F39800] text-[#F39800] font-bold transition cursor-pointer">
+              Sell Pre-Owned Books
+            </button>
+            <span className="text-slate-600">|</span>
+            <button onClick={() => navigate('/help')} className="hover:text-[#F39800] transition cursor-pointer">
+              Help Center
+            </button>
+          </div>
+        </div>
+      </div>
 
-          {/* Right Visual Column */}
-          <div className="relative flex justify-center py-6">
-            <div className="relative w-full max-w-md aspect-4/3 flex items-center justify-center">
+      {/* 1. Hero Promotional Banner Carousel */}
+      <section className="relative overflow-hidden text-white transition-all duration-700">
+        <div className={`bg-gradient-to-r ${heroSlides[activeSlide].gradient} py-12 md:py-16 px-4`}>
+          <div className="max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            
+            {/* Left Content */}
+            <div className="lg:col-span-7 space-y-5">
+              <div className="inline-flex items-center gap-2 bg-white/10 backdrop-blur-md px-3.5 py-1 rounded-full text-xs font-black tracking-wider uppercase border border-white/15">
+                <Sparkles className="w-3.5 h-3.5 text-[#F39800]" />
+                <span>{heroSlides[activeSlide].badge}</span>
+              </div>
 
-              {/* Featured Book Preview from live database */}
+              <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold leading-tight tracking-tight">
+                {heroSlides[activeSlide].title}{' '}
+                <span className={`${heroSlides[activeSlide].accentColor} underline decoration-white/20 underline-offset-8`}>
+                  {heroSlides[activeSlide].highlight}
+                </span>
+              </h1>
+
+              <p className="text-slate-200 text-sm sm:text-base leading-relaxed max-w-xl">
+                {heroSlides[activeSlide].subtitle}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3.5 pt-2">
+                <button
+                  onClick={() => navigate(heroSlides[activeSlide].primaryPath)}
+                  className="px-7 py-3.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-sm rounded-full shadow-lg shadow-[#F39800]/25 transition cursor-pointer flex items-center gap-2 transform hover:-translate-y-0.5"
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                  {heroSlides[activeSlide].primaryBtn}
+                </button>
+
+                <button
+                  onClick={() => navigate(heroSlides[activeSlide].secondaryPath)}
+                  className="px-6 py-3.5 bg-white/15 hover:bg-white/25 text-white font-bold text-sm rounded-full backdrop-blur-md border border-white/20 transition cursor-pointer flex items-center gap-2"
+                >
+                  {heroSlides[activeSlide].secondaryBtn}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Slider Dots */}
+              <div className="flex items-center gap-2 pt-4">
+                {heroSlides.map((_, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => setActiveSlide(idx)}
+                    className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                      activeSlide === idx ? 'w-8 bg-[#F39800]' : 'w-2 bg-white/40 hover:bg-white/70'
+                    }`}
+                    aria-label={`Go to slide ${idx + 1}`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* Right Showcase Card - Real Database Book */}
+            <div className="lg:col-span-5 relative hidden lg:flex justify-center">
               {trendingBooks.length > 0 ? (
                 <div
                   onClick={() => navigate(`/product/${trendingBooks[0]._id || trendingBooks[0].id}`)}
-                  className="bg-[#0B393E] p-6 rounded-2xl border border-white/20 shadow-2xl space-y-4 max-w-xs cursor-pointer hover:scale-105 transition transform"
+                  className="w-80 bg-white/10 backdrop-blur-md p-5 rounded-3xl border border-white/20 shadow-2xl space-y-4 hover:scale-105 transition transform cursor-pointer"
                 >
-                  <div className="bg-[#105963] p-4 rounded-xl text-white space-y-2 relative overflow-hidden">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F39800]">
-                      {trendingBooks[0].category_id?.name || 'Academic Verified'}
+                  <div className="relative aspect-[3/4] w-full rounded-2xl overflow-hidden bg-slate-900 shadow-lg">
+                    {trendingBooks[0].image_front_url ? (
+                      <img
+                        src={trendingBooks[0].image_front_url}
+                        alt={trendingBooks[0].title}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-[#105963] p-5 text-white flex flex-col justify-between">
+                        <span className="text-[10px] font-mono uppercase bg-black/30 px-2 py-0.5 rounded w-max">
+                          {trendingBooks[0].category_id?.name || 'Academic'}
+                        </span>
+                        <div>
+                          <h4 className="font-extrabold text-base line-clamp-3 leading-snug">{trendingBooks[0].title}</h4>
+                          <p className="text-xs text-slate-300 pt-1">{trendingBooks[0].author_or_publisher}</p>
+                        </div>
+                        <div className="text-[10px] text-slate-300">FINDBOOKS VERIFIED</div>
+                      </div>
+                    )}
+                    <span className="absolute top-3 left-3 bg-[#F39800] text-slate-950 font-black text-[10px] uppercase px-2.5 py-1 rounded-full shadow-md">
+                      Featured Pick
                     </span>
-                    <h3 className="text-xl font-bold leading-tight line-clamp-2">{trendingBooks[0].title}</h3>
-                    <p className="text-xs text-slate-300">{trendingBooks[0].author_or_publisher || 'Official Edition'}</p>
                   </div>
 
-                  <div className="bg-slate-900/90 text-white p-3 rounded-xl flex items-center justify-between border border-white/10">
+                  <div className="bg-slate-900/90 p-3.5 rounded-xl border border-white/10 flex items-center justify-between text-white">
                     <div>
-                      <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                        {trendingBooks[0].original_price > trendingBooks[0].expected_price && (
-                          <span className="line-through">₹{trendingBooks[0].original_price}</span>
-                        )}
-                        <span className="bg-emerald-500/20 text-emerald-400 text-[10px] font-extrabold px-1.5 py-0.5 rounded">
-                          {Math.round(((trendingBooks[0].original_price - trendingBooks[0].expected_price) / (trendingBooks[0].original_price || 1)) * 100)}% OFF
-                        </span>
+                      <div className="text-[10px] text-slate-400 font-mono">Special Price</div>
+                      <div className="text-xl font-black text-[#F39800]">
+                        ₹{trendingBooks[0].expected_price || trendingBooks[0].price}
                       </div>
-                      <div className="text-2xl font-black text-[#F39800]">₹{trendingBooks[0].expected_price || 210}</div>
                     </div>
-                    <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full flex items-center gap-1.5 ${
-                      (trendingBooks[0].book_type || 'reseller').toLowerCase() === 'new'
-                        ? 'bg-blue-500/20 text-blue-300 border border-blue-400/30'
-                        : 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
-                    }`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${
-                        (trendingBooks[0].book_type || 'reseller').toLowerCase() === 'new' ? 'bg-blue-400' : 'bg-amber-400'
-                      }`}></span>
-                      {(trendingBooks[0].book_type || 'reseller').toLowerCase() === 'new' ? 'new' : 'resell'}
+                    <span className="text-xs font-bold text-emerald-400 flex items-center gap-1 bg-emerald-500/20 px-2 py-1 rounded-lg">
+                      <ShieldCheck className="w-3.5 h-3.5" /> In Stock
                     </span>
                   </div>
                 </div>
               ) : (
-                <div
-                  onClick={() => navigate('/books')}
-                  className="bg-[#0B393E] p-6 rounded-2xl border border-white/20 shadow-2xl space-y-4 max-w-xs cursor-pointer hover:scale-105 transition transform text-center"
-                >
-                  <div className="bg-[#105963] p-6 rounded-xl text-white space-y-2">
-                    <h3 className="text-lg font-bold">Verified Book Marketplace</h3>
-                    <p className="text-xs text-slate-300">Discover books &amp; bestsellers</p>
-                  </div>
-                  <span className="inline-block text-xs text-[#F39800] font-bold">Explore Books &rarr;</span>
+                <div className="w-80 bg-white/10 backdrop-blur-md p-6 rounded-3xl border border-white/20 shadow-2xl text-center space-y-3">
+                  <BookOpen className="w-12 h-12 text-[#F39800] mx-auto" />
+                  <h3 className="font-extrabold text-lg">Verified Textbook Hub</h3>
+                  <p className="text-xs text-slate-300">Discover curriculum &amp; competitive exam books.</p>
                 </div>
               )}
-
-              {/* Floating Service Feature Badge */}
-              <div className="absolute -bottom-4 -right-2 sm:right-4 bg-slate-900/95 backdrop-blur-md text-white p-3.5 rounded-xl border border-white/15 shadow-xl space-y-1">
-                <div className="text-[10px] font-semibold text-[#F39800] uppercase tracking-wider">Fast &amp; Secure</div>
-                <div className="text-sm font-black text-white flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" /> Doorstep Book Pickup
-                </div>
-                <div className="text-[10px] text-slate-400">Direct UPI Payouts</div>
-              </div>
-
             </div>
-          </div>
 
+          </div>
         </div>
+
+        {/* Carousel Arrow Controls */}
+        <button
+          onClick={() => setActiveSlide(prev => (prev === 0 ? heroSlides.length - 1 : prev - 1))}
+          className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 text-white flex items-center justify-center backdrop-blur-xs transition cursor-pointer"
+          aria-label="Previous slide"
+        >
+          <ChevronLeft className="w-5 h-5" />
+        </button>
+        <button
+          onClick={() => setActiveSlide(prev => (prev + 1) % heroSlides.length)}
+          className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 text-white flex items-center justify-center backdrop-blur-xs transition cursor-pointer"
+          aria-label="Next slide"
+        >
+          <ChevronRight className="w-5 h-5" />
+        </button>
       </section>
 
-      {/* Shop by Board & Class */}
-      <section className="py-12 px-4 max-w-[1360px] mx-auto">
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-extrabold text-[#0B393E]">Shop by Board &amp; Class</h2>
-          <button onClick={() => navigate('/books')} className="text-xs font-bold text-[#105963] hover:underline">
-            View all &rarr;
+      {/* 3. Section: Bestselling & Trending Books */}
+      <section className="py-12 px-4 max-w-[1360px] mx-auto w-full space-y-6">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+          <div>
+            <span className="text-[11px] font-black uppercase tracking-wider text-[#0B444C]">Popular Picks</span>
+            <h2 className="text-2xl font-black text-[#0B393E]">Trending &amp; Bestsellers</h2>
+          </div>
+          <button
+            onClick={() => navigate('/books')}
+            className="text-xs font-extrabold text-[#0B444C] hover:text-[#F39800] transition flex items-center gap-1 cursor-pointer"
+          >
+            View all books <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-          {[
-            { board: 'CBSE', class: 'Class 6–8', desc: 'Syllabus Books', color: 'border-l-4 border-l-sky-500' },
-            { board: 'CBSE', class: 'Class 9–10', desc: 'Board Preparation', color: 'border-l-4 border-l-[#105963]' },
-            { board: 'CBSE', class: 'Class 11–12', desc: 'Senior Secondary', color: 'border-l-4 border-l-indigo-600' },
-            { board: 'ICSE', class: 'Class 6–8', desc: 'Middle School', color: 'border-l-4 border-l-[#F39800]' },
-            { board: 'ICSE', class: 'Class 9–10', desc: 'Board Exams', color: 'border-l-4 border-l-amber-600' },
-            { board: 'ICSE', class: 'Class 11–12', desc: 'ISC Examination', color: 'border-l-4 border-l-purple-600' },
-          ].map((item, idx) => (
-            <div
-              key={idx}
-              onClick={() => navigate('/books')}
-              className={`bg-white p-4 rounded-xl border border-slate-200 shadow-xs hover:shadow-md transition cursor-pointer space-y-2 ${item.color}`}
+        {isLoadingBooks ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            {[...Array(5)].map((_, i) => (
+              <BookCardSkeleton key={i} layoutMode="grid" />
+            ))}
+          </div>
+        ) : trendingBooks.length === 0 ? (
+          <div className="py-14 bg-white rounded-3xl border border-slate-200 text-center space-y-3 p-8">
+            <BookOpen className="w-10 h-10 text-slate-300 mx-auto" />
+            <h3 className="text-sm font-bold text-slate-800">No books found in catalog.</h3>
+            <p className="text-xs text-slate-400">Be the first to list a book on the marketplace!</p>
+            <button
+              onClick={() => navigate('/sell-books')}
+              className="mt-2 px-5 py-2.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-bold text-xs rounded-full transition cursor-pointer"
             >
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-                {item.board}
-              </span>
-              <h3 className="text-sm font-bold text-slate-900">{item.class}</h3>
-              <p className="text-xs text-slate-500">{item.desc}</p>
-            </div>
-          ))}
-        </div>
+              + List a Book Now
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            {trendingBooks.map((book) => (
+              <BookCard key={book._id || book.id} book={book} layoutMode="grid" />
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* Trending Books */}
-      <section className="py-12 px-4 bg-slate-100 border-y border-slate-200">
+      {/* 4. Section: Explore by Category - Strictly Real Backend API Data */}
+      <section className="py-12 px-4 bg-white border-y border-slate-200/90">
         <div className="max-w-[1360px] mx-auto space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center justify-between">
             <div>
-              <span className="text-xs font-black text-[#F39800] uppercase tracking-wider">🔥 BOARD EXAM 2026 SALE</span>
-              <h2 className="text-2xl font-extrabold text-[#0B393E]">Trending books — up to 60% off</h2>
-              <p className="text-xs text-slate-500 pt-1">
-                Ends in <span className="font-bold text-slate-800">{timeLeft.days}</span> days &middot;{' '}
-                <span className="font-mono font-bold text-[#F39800]">
-                  {String(timeLeft.hours).padStart(2, '0')}:{String(timeLeft.mins).padStart(2, '0')}:{String(timeLeft.secs).padStart(2, '0')}
-                </span>
-              </p>
+              <span className="text-[11px] font-black uppercase tracking-wider text-[#105963]">Departments</span>
+              <h2 className="text-2xl font-black text-[#0B393E]">Explore by Academic Category</h2>
             </div>
-
-            <button onClick={() => navigate('/books')} className="text-xs font-bold text-[#105963] hover:underline">
-              Explore all &rarr;
+            <button
+              onClick={() => navigate('/books')}
+              className="text-xs font-extrabold text-[#0B444C] hover:text-[#F39800] transition flex items-center gap-1 cursor-pointer"
+            >
+              All Categories <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
-          {isLoadingBooks ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-              {[...Array(5)].map((_, i) => (
-                <BookCardSkeleton key={i} layoutMode="grid" />
-              ))}
-            </div>
-          ) : trendingBooks.length === 0 ? (
-            <div className="py-12 bg-white rounded-2xl border border-slate-200 text-center space-y-2 p-6">
-              <p className="text-sm font-bold text-slate-700">No books available yet.</p>
-              <p className="text-xs text-slate-400">Books listed by resellers will appear here live.</p>
-              <button
-                onClick={() => navigate('/sell-books')}
-                className="mt-2 inline-flex px-4 py-2 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-bold text-xs rounded-xl transition cursor-pointer"
-              >
-                + List the First Book
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-              {trendingBooks.map((book) => {
-                const bookPrice = book.expected_price ?? book.price ?? 0;
-                const bookOrig = book.original_price ?? book.orig ?? bookPrice;
-                const isNew = (book.book_type || 'reseller').toLowerCase() === 'new';
-                const bookTag = isNew ? 'new' : 'resell';
-                const bookMeta = book.author_or_publisher || book.author || 'General';
-                const bookDisc = book.disc || `${Math.round(((bookOrig - bookPrice) / (bookOrig || 1)) * 100)}% OFF`;
-                const bookColor = book.color || 'bg-teal-700';
-
-                return (
-                  <div
-                    key={book._id || book.id}
-                    className="bg-white rounded-xl border border-slate-200 shadow-xs hover:shadow-lg transition overflow-hidden group flex flex-col justify-between"
-                  >
+          {categories.length > 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+              {categories
+                .filter(c => !c.parent_id || c.level === 1)
+                .slice(0, 6)
+                .map((cat) => {
+                  const catId = cat._id || cat.id;
+                  const bookCount = books.filter(b => {
+                    const bCatId = String(b.category_id?._id || b.category_id || '');
+                    if (bCatId === String(catId)) return true;
+                    const bParentId = String(b.category_id?.parent_id?._id || b.category_id?.parent_id || '');
+                    return bParentId === String(catId);
+                  }).length;
+                  return (
                     <div
-                      onClick={() => navigate(`/product/${book._id || book.id}`)}
-                      className={`p-6 ${bookColor} text-white relative cursor-pointer min-h-[160px] flex flex-col justify-between`}
+                      key={catId}
+                      onClick={() => navigate('/books', { state: { category: cat.name } })}
+                      className="p-5 rounded-2xl border border-slate-200 bg-[#FAF9F6] hover:bg-white hover:border-[#0B444C] hover:shadow-lg transition-all duration-300 cursor-pointer space-y-3 group"
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider bg-black/20 backdrop-blur-xs px-2 py-0.5 rounded w-max">
-                          {bookMeta}
-                        </span>
-                        <span className={`text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
-                          isNew
-                            ? 'bg-blue-600 text-white shadow-xs'
-                            : 'bg-[#F39800] text-slate-950 shadow-xs'
-                        }`}>
-                          {bookTag}
-                        </span>
+                      <div className="w-10 h-10 rounded-xl flex items-center justify-center border bg-teal-50 text-[#0B444C] border-teal-200/60 group-hover:scale-110 transition-transform">
+                        <BookOpen className="w-5 h-5" />
                       </div>
-                      <h4 className="font-bold text-base group-hover:scale-105 transition transform line-clamp-2">{book.title}</h4>
-                      {bookDisc && (
-                        <span className="absolute bottom-2 right-2 bg-[#F39800] text-slate-950 font-black text-[10px] px-2 py-0.5 rounded-full">
-                          {bookDisc}
+                      <div>
+                        <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 block">
+                          {bookCount} {bookCount === 1 ? 'Book' : 'Books'}
                         </span>
-                      )}
-                    </div>
-
-                    <div className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[#0B393E] truncate">{book.title}</span>
-                      </div>
-
-                      {book.rating && (
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded text-[10px]">{book.rating}</span>
-                          {book.reviews && String(book.reviews) !== '0' && <span className="text-slate-400 font-medium">({book.reviews})</span>}
-                        </div>
-                      )}
-
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-lg font-black text-slate-900">₹{bookPrice}</span>
-                        {bookOrig > bookPrice && (
-                          <span className="text-xs text-slate-400 line-through">₹{bookOrig}</span>
+                        <h3 className="font-extrabold text-sm text-slate-900 group-hover:text-[#F39800] transition line-clamp-1">
+                          {cat.name}
+                        </h3>
+                        {cat.description && (
+                          <p className="text-xs text-slate-500 line-clamp-1 pt-0.5">{cat.description}</p>
                         )}
                       </div>
-
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px]">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                          isNew
-                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
-                        }`}>
-                          {bookTag}
-                        </span>
-                        <span className="text-slate-400 text-[11px] font-medium">{book.status || 'Active'}</span>
-                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+            </div>
+          ) : (
+            <div className="py-8 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+              No categories created yet in database.
             </div>
           )}
         </div>
       </section>
 
-      {/* Reseller Banner Section */}
-      <section className="py-16 px-4 max-w-[1360px] mx-auto">
-        <div className="bg-gradient-to-r from-[#08343A] to-[#0B444C] text-white rounded-3xl p-8 md:p-12 shadow-xl grid grid-cols-1 lg:grid-cols-3 gap-8 items-center">
-          <div className="lg:col-span-2 space-y-6">
-            <span className="bg-[#F39800] text-slate-950 text-[10px] font-black tracking-wider uppercase px-3 py-1 rounded-full">
-              FOR RESELLERS
-            </span>
-            <h2 className="text-3xl md:text-4xl font-extrabold leading-tight">
-              Turn your old books into <em className="font-serif-italic text-[#F39800] not-italic">real cash</em> — in 3 steps.
-            </h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-              <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-1">
-                <span className="text-[#F39800] font-black text-lg">01</span>
-                <h4 className="font-bold text-sm">List your book</h4>
-                <p className="text-xs text-slate-300">Add photos &amp; details. Takes 2 minutes.</p>
+      {/* 5. Section: Pre-Owned Student Resell Deals - Real Database Records */}
+      {resellBooks.length > 0 && (
+        <section className="py-12 px-4 max-w-[1360px] mx-auto w-full space-y-6">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="bg-[#F39800] text-slate-950 text-[10px] font-black uppercase px-2 py-0.5 rounded-full">
+                  Save up to 70%
+                </span>
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Student Reseller Deals</span>
               </div>
-
-              <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-1">
-                <span className="text-[#F39800] font-black text-lg">02</span>
-                <h4 className="font-bold text-sm">We pick it up</h4>
-                <p className="text-xs text-slate-300">Delivery agent collects from doorstep.</p>
-              </div>
-
-              <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-1">
-                <span className="text-[#F39800] font-black text-lg">03</span>
-                <h4 className="font-bold text-sm">Get paid via UPI</h4>
-                <p className="text-xs text-slate-300">Instant payout after approval.</p>
-              </div>
+              <h2 className="text-2xl font-black text-[#0B393E] pt-1">Verified Pre-Owned Textbooks</h2>
             </div>
-
-            <div className="flex items-center gap-4 pt-4">
-              <button
-                onClick={() => navigate('/auth')}
-                className="px-6 py-3.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-extrabold text-sm rounded-full shadow-lg transition cursor-pointer"
-              >
-                Start Selling &rarr;
-              </button>
-              <span className="text-xs text-slate-300 flex items-center gap-1">
-                <TrendingUp className="w-4 h-4 text-emerald-400" /> High reseller margins with direct UPI payouts
-              </span>
-            </div>
+            <button
+              onClick={() => navigate('/books')}
+              className="text-xs font-extrabold text-[#0B444C] hover:text-[#F39800] transition flex items-center gap-1 cursor-pointer"
+            >
+              View all pre-owned <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
 
-          <div className="bg-white/10 backdrop-blur-md p-6 rounded-2xl border border-white/15 space-y-4">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-300 font-bold">Why Resell With Us?</span>
-              <span className="text-emerald-400 font-bold">100% Free</span>
-            </div>
-            <div className="text-2xl font-black text-[#F39800]">Zero Listing Fees</div>
-            <p className="text-xs text-slate-300">Keep up to 75% of your book value with fast UPI settlements.</p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            {resellBooks.map((book) => (
+              <BookCard key={book._id || book.id} book={book} layoutMode="grid" />
+            ))}
+          </div>
+        </section>
+      )}
 
-            <div className="space-y-2.5 pt-3 border-t border-white/10 text-xs">
-              <div className="flex items-center gap-2 text-slate-200">
-                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Doorstep verification &amp; pickup</span>
+      {/* 6. Spotlight Promotional Banner: Turn Old Books into Real Cash */}
+      <section className="py-10 px-4 max-w-[1360px] mx-auto w-full">
+        <div className="bg-gradient-to-r from-[#08343A] via-[#0B444C] to-[#105963] text-white rounded-3xl p-8 md:p-12 shadow-2xl relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-96 h-96 bg-[#F39800]/10 rounded-full blur-3xl pointer-events-none" />
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center relative z-10">
+            <div className="lg:col-span-8 space-y-5">
+              
+              <h2 className="text-2xl sm:text-3xl md:text-4xl font-extrabold leading-tight">
+                Turn your old books into <span className="text-[#F39800]">real cash</span> in 3 simple steps.
+              </h2>
+
+              <p className="text-slate-300 text-sm max-w-xl">
+                Don't let finished semester books gather dust. List your books in 2 minutes, get free doorstep pickup by our verified fleet, and receive instant UPI payment.
+              </p>
+
+              {/* 3 Step Visual Progression */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2">
+                <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10 space-y-1">
+                  <span className="text-base font-black text-[#F39800]">01. List</span>
+                  <h4 className="font-bold text-xs">Snap &amp; Add Info</h4>
+                  <p className="text-[11px] text-slate-300">Set your price. Takes 2 minutes.</p>
+                </div>
+
+                <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10 space-y-1">
+                  <span className="text-base font-black text-[#F39800]">02. Pickup</span>
+                  <h4 className="font-bold text-xs">Doorstep Inspection</h4>
+                  <p className="text-[11px] text-slate-300">Agent collects directly from you.</p>
+                </div>
+
+                <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10 space-y-1">
+                  <span className="text-base font-black text-[#F39800]">03. Payout</span>
+                  <h4 className="font-bold text-xs">Instant UPI Transfer</h4>
+                  <p className="text-[11px] text-slate-300">Cash credited straight to account.</p>
+                </div>
               </div>
-              <div className="flex items-center gap-2 text-slate-200">
-                <Truck className="w-4 h-4 text-[#F39800] shrink-0" />
-                <span>Delivery handled by logistics team</span>
+
+              <div className="pt-2">
+                <button
+                  onClick={() => navigate('/sell-books')}
+                  className="px-8 py-3.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-sm rounded-full shadow-lg shadow-[#F39800]/25 transition cursor-pointer flex items-center gap-2 transform hover:-translate-y-0.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  List a Book for Sale &rarr;
+                </button>
               </div>
-              <div className="flex items-center gap-2 text-slate-200">
-                <Check className="w-4 h-4 text-sky-400 shrink-0" />
-                <span>Immediate UPI transfer upon handover</span>
+            </div> 
+          </div>
+        </div>
+      </section>
+
+      {/* 7. Section: Fresh New Arrivals - Real Database Records */}
+      {newBooks.length > 0 && (
+        <section className="py-12 px-4 max-w-[1360px] mx-auto w-full space-y-6">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+            <div>
+              <span className="text-[11px] font-black uppercase tracking-wider text-blue-700">Fresh Stock</span>
+              <h2 className="text-2xl font-black text-[#0B393E]">Brand New Academic Editions</h2>
+            </div>
+            <button
+              onClick={() => navigate('/books')}
+              className="text-xs font-extrabold text-[#0B444C] hover:text-[#F39800] transition flex items-center gap-1 cursor-pointer"
+            >
+              View all new books <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            {newBooks.map((book) => (
+              <BookCard key={book._id || book.id} book={book} layoutMode="grid" />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 8. Assurance / Why Choose FindBooks Section */}
+      <section className="py-14 px-4 bg-slate-100 border-t border-slate-200/80">
+        <div className="max-w-[1360px] mx-auto text-center space-y-4">
+          <span className="text-xs font-black uppercase tracking-wider text-[#0B444C]">
+            FINDBOOKS ASSURANCE
+          </span>
+          <h2 className="text-2xl md:text-3xl font-extrabold text-[#0B393E]">
+            Built Specifically for Students &amp; Book Lovers
+          </h2>
+          <p className="text-xs md:text-sm text-slate-500 max-w-xl mx-auto">
+            Traditional bookstores charge huge markups. FINDBOOKS connects students directly with verified sellers and resellers for maximum savings.
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-6 text-left">
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-2">
+              <div className="w-10 h-10 rounded-xl bg-teal-50 text-[#0B444C] flex items-center justify-center font-black">
+                ₹
               </div>
+              <h4 className="font-extrabold text-sm text-slate-900">Minimum Price Guarantee</h4>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Save 40% to 70% on academic textbooks and reference materials compared to retail book prices.
+              </p>
+            </div>
+
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-2">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-[#F39800] flex items-center justify-center font-black">
+                ✓
+              </div>
+              <h4 className="font-extrabold text-sm text-slate-900">Physical Quality Audit</h4>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Every pre-owned book is checked for missing pages, intact binding, and readability before dispatch.
+              </p>
+            </div>
+
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-2">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-black">
+                ⚡
+              </div>
+              <h4 className="font-extrabold text-sm text-slate-900">Local Fleet &amp; Escrow Safety</h4>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Your payment is held safely until you receive and verify your book with our 7-day return policy.
+              </p>
             </div>
           </div>
         </div>

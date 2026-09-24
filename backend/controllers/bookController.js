@@ -44,14 +44,28 @@ export const getBooks = async (req, res) => {
       if (maxPrice) query.expected_price.$lte = Number(maxPrice);
     }
 
-    // Category filter
-    if (category) {
+    // Category filter (Supports parent category and child subcategories recursively)
+    const categoryQueryId = req.query.category_id;
+    let targetCatId = null;
+
+    if (categoryQueryId) {
+      targetCatId = categoryQueryId;
+    } else if (category) {
       const foundCategory = await Category.findOne({
         name: { $regex: category, $options: 'i' }
       });
       if (foundCategory) {
-        query.category_id = foundCategory._id;
+        targetCatId = foundCategory._id;
       }
+    }
+
+    if (targetCatId) {
+      // Find all direct children and grandchildren categories
+      const childCats = await Category.find({ parent_id: targetCatId }).select('_id');
+      const childIds = childCats.map(c => c._id);
+      const grandChildCats = await Category.find({ parent_id: { $in: childIds } }).select('_id');
+      const allFamilyIds = [targetCatId, ...childIds, ...grandChildCats.map(c => c._id)];
+      query.category_id = { $in: allFamilyIds };
     }
 
     // Sorting
@@ -62,7 +76,11 @@ export const getBooks = async (req, res) => {
 
     const books = await Book.find(query)
       .populate('seller_id', 'firstName lastName email')
-      .populate('category_id', 'name slug')
+      .populate({
+        path: 'category_id',
+        select: 'name slug level parent_id',
+        populate: { path: 'parent_id', select: 'name slug level' }
+      })
       .sort(sortOptions)
       .lean();
 
@@ -98,7 +116,11 @@ export const getBookById = async (req, res) => {
   try {
     const book = await Book.findById(req.params.id)
       .populate('seller_id', 'firstName lastName email phone')
-      .populate('category_id', 'name slug');
+      .populate({
+        path: 'category_id',
+        select: 'name slug level parent_id',
+        populate: { path: 'parent_id', select: 'name slug level' }
+      });
 
     if (!book) {
       return res.status(404).json({ success: false, message: 'Book not found' });

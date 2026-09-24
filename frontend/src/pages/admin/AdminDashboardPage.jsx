@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { contactService } from '../../services';
 import { cachedFetch, clientCache } from '../../utils/cache';
+import { AdminDashboardSkeleton } from '../../components/skeletons';
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -82,7 +83,15 @@ export default function AdminDashboardPage() {
   // Modals State
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
-  const [categoryFormData, setCategoryFormData] = useState({ name: '', description: '', slug: '' });
+  const [categoryFormData, setCategoryFormData] = useState({
+    name: '',
+    description: '',
+    slug: '',
+    parent_id: '',
+    level: 1,
+    order: 0,
+    is_active: true
+  });
 
   const [isFilterGroupModalOpen, setIsFilterGroupModalOpen] = useState(false);
   const [editingFilterGroup, setEditingFilterGroup] = useState(null);
@@ -266,15 +275,35 @@ export default function AdminDashboardPage() {
   // ==========================================
   // CATEGORY HANDLERS
   // ==========================================
-  const handleOpenCreateCategory = () => {
+  const handleOpenCreateCategory = (parentCat = null) => {
     setEditingCategory(null);
-    setCategoryFormData({ name: '', description: '', slug: '' });
+    const pid = parentCat ? (parentCat._id || parentCat.id) : '';
+    const pLevel = parentCat ? (parentCat.level || 1) : 0;
+    const nextLevel = parentCat ? Math.min(pLevel + 1, 3) : 1;
+    setCategoryFormData({
+      name: '',
+      description: '',
+      slug: '',
+      parent_id: pid,
+      level: nextLevel,
+      order: 0,
+      is_active: true
+    });
     setIsCategoryModalOpen(true);
   };
 
   const handleOpenEditCategory = (cat) => {
     setEditingCategory(cat);
-    setCategoryFormData({ name: cat.name, description: cat.description || '', slug: cat.slug || '' });
+    const pid = cat.parent_id?._id || (typeof cat.parent_id === 'string' ? cat.parent_id : '') || '';
+    setCategoryFormData({
+      name: cat.name,
+      description: cat.description || '',
+      slug: cat.slug || '',
+      parent_id: pid,
+      level: cat.level || 1,
+      order: cat.order !== undefined ? cat.order : 0,
+      is_active: cat.is_active !== undefined ? cat.is_active : true
+    });
     setIsCategoryModalOpen(true);
   };
 
@@ -719,7 +748,10 @@ export default function AdminDashboardPage() {
 
       {/* Main Content Area */}
       <main className="flex-1 p-4 sm:p-6 md:p-8 space-y-6 md:space-y-8 overflow-y-auto min-w-0">
-
+        {isLoading && ordersList.length === 0 && booksList.length === 0 ? (
+          <AdminDashboardSkeleton />
+        ) : (
+          <>
         {/* Top bar */}
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2">
           <div>
@@ -1142,20 +1174,61 @@ export default function AdminDashboardPage() {
                     return (
                       <div key={cat._id || cat.id} className="p-5 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/60 pb-3">
-                          <div className="space-y-0.5">
-                            <div className="flex items-center gap-2">
-                              <span className="w-2.5 h-2.5 rounded-full bg-[#F39800]"></span>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className={`w-2.5 h-2.5 rounded-full ${cat.level === 3 ? 'bg-purple-500' : cat.level === 2 ? 'bg-sky-500' : 'bg-[#F39800]'}`}></span>
                               <h4 className="font-extrabold text-sm text-slate-900">{cat.name}</h4>
+                              
+                              {/* Level Badge */}
+                              <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${
+                                cat.level === 3 ? 'bg-purple-50 text-purple-700 border-purple-200' :
+                                cat.level === 2 ? 'bg-sky-50 text-sky-700 border-sky-200' :
+                                'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              }`}>
+                                {cat.level === 3 ? 'L3 Exam / Leaf' : cat.level === 2 ? 'L2 Subcategory' : 'L1 Main Root'}
+                              </span>
+
+                              {/* Parent Category Indicator */}
+                              {(cat.parent_id?.name || cat.parent_id) && (
+                                <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md font-medium">
+                                  Parent: <strong>{cat.parent_id?.name || (categoryTree.find(c => (c._id || c.id) === (cat.parent_id?._id || cat.parent_id))?.name) || 'Parent'}</strong>
+                                </span>
+                              )}
+
+                              {/* Display Order */}
+                              <span className="text-[10px] font-mono bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">
+                                Order: {cat.order ?? 0}
+                              </span>
+
+                              {/* Slug */}
                               <span className="text-[10px] font-mono bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded">
                                 slug: {cat.slug || 'n/a'}
                               </span>
+
+                              {/* Active Status */}
+                              {cat.is_active === false && (
+                                <span className="text-[10px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded">
+                                  Inactive
+                                </span>
+                              )}
                             </div>
                             {cat.description && (
                               <p className="text-xs text-slate-500 pl-4.5">{cat.description}</p>
                             )}
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 shrink-0">
+                            {/* Create Subcategory Button */}
+                            {(cat.level || 1) < 3 && (
+                              <button
+                                onClick={() => handleOpenCreateCategory(cat)}
+                                className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-lg border border-blue-200 transition flex items-center gap-1 cursor-pointer"
+                                title={`Add subcategory under ${cat.name}`}
+                              >
+                                <Plus className="w-3.5 h-3.5" /> + Subcategory
+                              </button>
+                            )}
+
                             <button
                               onClick={() => handleOpenCreateFilterGroup(cat._id || cat.id)}
                               className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition flex items-center gap-1 cursor-pointer"
@@ -1633,7 +1706,8 @@ export default function AdminDashboardPage() {
             </div>
           </div>
         )}
-
+        </>
+        )}
       </main>
 
       {/* ================= CREATE / EDIT CATEGORY MODAL ================= */}
@@ -1663,18 +1737,77 @@ export default function AdminDashboardPage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Engineering & Technology"
+                  placeholder="e.g. Engineering & Technology or Computer Science"
                   value={categoryFormData.name}
                   onChange={(e) => setCategoryFormData({ ...categoryFormData, name: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                 />
               </div>
 
+              {/* Parent Category Hierarchy Dropdown */}
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">Parent Category (Hierarchy Level)</label>
+                <select
+                  value={categoryFormData.parent_id || ''}
+                  onChange={(e) => {
+                    const pid = e.target.value;
+                    const parent = categoryTree.find(c => (c._id || c.id) === pid);
+                    const nextLevel = parent ? Math.min((parent.level || 1) + 1, 3) : 1;
+                    setCategoryFormData({
+                      ...categoryFormData,
+                      parent_id: pid,
+                      level: nextLevel
+                    });
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                >
+                  <option value="">None (Top Level Root Category - Level 1)</option>
+                  {categoryTree
+                    .filter(c => (c._id || c.id) !== (editingCategory?._id || editingCategory?.id) && (c.level || 1) < 3)
+                    .map(c => (
+                      <option key={c._id || c.id} value={c._id || c.id}>
+                        {c.level === 2 ? '── ' : ''}{c.name} {c.level ? `(Level ${c.level})` : ''}
+                      </option>
+                    ))}
+                </select>
+                <p className="text-[11px] text-slate-400">
+                  Select a parent to make this a Subcategory (Level 2) or Exam/Specialization (Level 3).
+                </p>
+              </div>
+
+              {/* Hierarchy Level and Display Order */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Level (1, 2, or 3)</label>
+                  <select
+                    value={categoryFormData.level}
+                    onChange={(e) => setCategoryFormData({ ...categoryFormData, level: Number(e.target.value) })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  >
+                    <option value={1}>Level 1: Root / Department</option>
+                    <option value={2}>Level 2: Subcategory / Vertical</option>
+                    <option value={3}>Level 3: Exam / Specialization</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Display Order</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={categoryFormData.order}
+                    onChange={(e) => setCategoryFormData({ ...categoryFormData, order: Number(e.target.value) })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  />
+                </div>
+              </div>
+
               <div className="space-y-1.5">
                 <label className="font-bold text-slate-700">Slug (URL identifier)</label>
                 <input
                   type="text"
-                  placeholder="e.g. engineering-technology (optional)"
+                  placeholder="e.g. computer-science (leave empty to auto-generate)"
                   value={categoryFormData.slug}
                   onChange={(e) => setCategoryFormData({ ...categoryFormData, slug: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
@@ -1684,12 +1817,25 @@ export default function AdminDashboardPage() {
               <div className="space-y-1.5">
                 <label className="font-bold text-slate-700">Description</label>
                 <textarea
-                  rows={3}
-                  placeholder="Brief description of books and study materials in this category"
+                  rows={2}
+                  placeholder="Brief description of books and materials in this category"
                   value={categoryFormData.description}
                   onChange={(e) => setCategoryFormData({ ...categoryFormData, description: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                 />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="checkbox"
+                  id="cat_is_active"
+                  checked={categoryFormData.is_active}
+                  onChange={(e) => setCategoryFormData({ ...categoryFormData, is_active: e.target.checked })}
+                  className="rounded text-[#0B444C] focus:ring-[#0B444C] h-4 w-4 border-slate-300"
+                />
+                <label htmlFor="cat_is_active" className="text-xs font-bold text-slate-700 cursor-pointer">
+                  Active (Visible across customer storefront &amp; filters)
+                </label>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
@@ -1744,11 +1890,14 @@ export default function AdminDashboardPage() {
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                 >
                   <option value="">Select Category</option>
-                  {categoriesList.map((cat) => (
-                    <option key={cat._id || cat.id} value={cat._id || cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
+                  {categoriesList.map((cat) => {
+                    const pName = cat.parent_id?.name || (typeof cat.parent_id === 'string' && categoriesList.find(c => (c._id || c.id) === cat.parent_id)?.name);
+                    return (
+                      <option key={cat._id || cat.id} value={cat._id || cat.id}>
+                        {cat.level === 3 ? '└── ' : cat.level === 2 ? '└ ' : ''}{cat.name} {pName ? `(${pName})` : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -1940,11 +2089,14 @@ export default function AdminDashboardPage() {
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                   >
                     <option value="">Select Category</option>
-                    {categoriesList.map((cat) => (
-                      <option key={cat._id || cat.id} value={cat._id || cat.id}>
-                        {cat.name}
-                      </option>
-                    ))}
+                    {categoriesList.map((cat) => {
+                      const pName = cat.parent_id?.name || (typeof cat.parent_id === 'string' && categoriesList.find(c => (c._id || c.id) === cat.parent_id)?.name);
+                      return (
+                        <option key={cat._id || cat.id} value={cat._id || cat.id}>
+                          {cat.level === 3 ? '└── ' : cat.level === 2 ? '└ ' : ''}{cat.name} {pName ? `(${pName})` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 

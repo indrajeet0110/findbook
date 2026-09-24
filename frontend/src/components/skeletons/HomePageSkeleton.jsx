@@ -39,24 +39,6 @@ export default function HomePageSkeleton() {
         </div>
       </section>
 
-      {/* Flash Deals Strip Skeleton */}
-      <div className="max-w-[1360px] mx-auto px-4">
-        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <SkeletonBase className="w-12 h-12 rounded-2xl" />
-            <div className="space-y-2">
-              <SkeletonBase className="h-5 w-48" />
-              <SkeletonBase className="h-3.5 w-64" />
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <SkeletonBase className="h-10 w-12 rounded-xl" />
-            <SkeletonBase className="h-10 w-12 rounded-xl" />
-            <SkeletonBase className="h-10 w-12 rounded-xl" />
-          </div>
-        </div>
-      </div>
-
       {/* Trending Books Grid Skeleton */}
       <div className="max-w-[1360px] mx-auto px-4 space-y-6">
         <div className="flex items-center justify-between">

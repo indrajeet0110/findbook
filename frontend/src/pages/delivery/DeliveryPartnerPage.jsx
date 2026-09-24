@@ -7,6 +7,7 @@ import {
   UserCheck, ShieldCheck, PhoneCall, AlertCircle, ArrowUpRight, Menu, Map as MapIcon
 } from 'lucide-react';
 import TomTomMap from '../../components/TomTomMap';
+import { DeliveryPartnerSkeleton } from '../../components/skeletons';
 
 export default function DeliveryPartnerPage() {
   const { user, logout, showToast } = useApp();
@@ -286,7 +287,10 @@ export default function DeliveryPartnerPage() {
 
       {/* ================= MAIN CONTENT AREA ================= */}
       <main className="flex-1 p-4 sm:p-6 md:p-8 space-y-6 overflow-y-auto min-w-0">
-        
+        {isLoading && deliveryTasks.length === 0 && completedTasks.length === 0 ? (
+          <DeliveryPartnerSkeleton />
+        ) : (
+          <>
         {/* Top Header Bar */}
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
           <div>
@@ -609,7 +613,8 @@ export default function DeliveryPartnerPage() {
             </div>
           </div>
         )}
-
+        </>
+        )}
       </main>
 
       {/* ================= OTP VERIFICATION MODAL (MATCHING ADMIN MODAL STYLE) ================= */}

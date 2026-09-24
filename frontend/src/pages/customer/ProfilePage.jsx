@@ -259,15 +259,6 @@ export default function ProfilePage() {
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs text-center space-y-3">
             <div className="w-20 h-20 mx-auto rounded-full bg-[#105963] text-white font-black text-2xl flex items-center justify-center shadow-lg relative">
               {initial}
-              {user && (
-                <button
-                  onClick={handleOpenEditModal}
-                  className="absolute bottom-0 right-0 p-1.5 bg-white text-slate-800 rounded-full shadow-md border border-slate-100 cursor-pointer hover:bg-slate-50 transition"
-                  title="Edit Profile"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                </button>
-              )}
             </div>
             <div>
               <h2 className="font-extrabold text-lg text-slate-900">{fullName}</h2>
@@ -386,12 +377,6 @@ export default function ProfilePage() {
                 <div>
                   <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">Phone Number</label>
                   <p className="font-bold text-slate-900 text-sm">{currentUser.phone || 'Not provided'}</p>
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">Account Role</label>
-                  <p className="font-extrabold text-emerald-700 uppercase text-xs inline-block bg-emerald-100 px-2.5 py-0.5 rounded-full">
-                    {currentUser.role || 'User'}
-                  </p>
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">Member Since</label>

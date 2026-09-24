@@ -15,13 +15,17 @@ import {
   createFilterOption,
   updateFilterOption,
   deleteFilterOption,
-  getCategoryTree
+  getCategoryTree,
+  getMegaMenuTree
 } from '../controllers/categoryController.js';
 import { cacheResponse, invalidateCache } from '../utils/cache.js';
 
 const router = express.Router();
 
-// Hierarchy Tree (Cached for 10 minutes)
+// 3-Tier Mega-Menu Hierarchy Tree (Cached for 10 minutes)
+router.get('/mega-menu', cacheResponse(600, 'categories'), getMegaMenuTree);
+
+// Unified Hierarchy Tree with Filter Groups (Cached for 10 minutes)
 router.get('/tree', cacheResponse(600, 'categories'), getCategoryTree);
 
 // Filter Groups Routes (Must precede /:id)
@@ -46,4 +50,3 @@ router.put('/:id', invalidateCache('categories'), updateCategory);
 router.delete('/:id', invalidateCache('categories'), deleteCategory);
 
 export default router;
-
