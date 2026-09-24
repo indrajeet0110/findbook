@@ -93,13 +93,13 @@ export default function AdminDashboardPage() {
     is_active: true
   });
 
-  const [isFilterGroupModalOpen, setIsFilterGroupModalOpen] = useState(false);
-  const [editingFilterGroup, setEditingFilterGroup] = useState(null);
-  const [filterGroupFormData, setFilterGroupFormData] = useState({ category_id: '', name: '', is_required: false });
+  const [isSubcategoryModalOpen, setIsSubcategoryModalOpen] = useState(false);
+  const [editingSubcategory, setEditingSubcategory] = useState(null);
+  const [subcategoryFormData, setSubcategoryFormData] = useState({ category_id: '', name: '', is_required: false, order: 0 });
 
   const [isFilterOptionModalOpen, setIsFilterOptionModalOpen] = useState(false);
   const [editingFilterOption, setEditingFilterOption] = useState(null);
-  const [filterOptionFormData, setFilterOptionFormData] = useState({ filter_group_id: '', name: '', slug: '' });
+  const [filterOptionFormData, setFilterOptionFormData] = useState({ subcategory_id: '', filter_group_id: '', name: '', slug: '', order: 0 });
 
   const [isBookModalOpen, setIsBookModalOpen] = useState(false);
   const [editingBook, setEditingBook] = useState(null);
@@ -139,8 +139,8 @@ export default function AdminDashboardPage() {
         fetch('http://localhost:5000/api/admin/deliveries').then(r => r.json()),
         fetch('http://localhost:5000/api/admin/returns').then(r => r.json()),
         fetch('http://localhost:5000/api/admin/reports').then(r => r.json()),
-        cachedFetch('http://localhost:5000/api/categories/tree', {}, { ttl: 600, tag: 'categories' }),
-        cachedFetch('http://localhost:5000/api/books', {}, { ttl: 180, tag: 'books' }),
+        fetch(`http://localhost:5000/api/categories/tree?all=true&t=${Date.now()}`).then(r => r.json()),
+        fetch(`http://localhost:5000/api/books?t=${Date.now()}`).then(r => r.json()),
         contactService.getMessages()
       ]);
 
@@ -273,6 +273,40 @@ export default function AdminDashboardPage() {
   };
 
   // ==========================================
+  // ORDER AUTO-INCREMENT HELPERS
+  // ==========================================
+  const getNextCategoryOrder = (parentCatId = '') => {
+    const pid = parentCatId || '';
+    const siblings = categoryTree.filter(c => {
+      const cPid = c.parent_id?._id || (typeof c.parent_id === 'string' ? c.parent_id : '') || '';
+      return cPid === pid;
+    });
+    if (siblings.length === 0) return 0;
+    return Math.max(...siblings.map(c => c.order ?? 0)) + 1;
+  };
+
+  const getNextSubcategoryOrder = (catId) => {
+    if (!catId) return 0;
+    const cat = categoryTree.find(c => (c._id || c.id) === catId);
+    const subs = cat?.subcategories || cat?.groups || [];
+    if (subs.length === 0) return 0;
+    return Math.max(...subs.map(s => s.order ?? 0)) + 1;
+  };
+
+  const getNextFilterOptionOrder = (subId) => {
+    if (!subId) return 0;
+    for (const c of categoryTree) {
+      const sub = (c.subcategories || c.groups || []).find(s => (s._id || s.id) === subId);
+      if (sub) {
+        const opts = sub.options || [];
+        if (opts.length === 0) return 0;
+        return Math.max(...opts.map(o => o.order ?? 0)) + 1;
+      }
+    }
+    return 0;
+  };
+
+  // ==========================================
   // CATEGORY HANDLERS
   // ==========================================
   const handleOpenCreateCategory = (parentCat = null) => {
@@ -280,13 +314,14 @@ export default function AdminDashboardPage() {
     const pid = parentCat ? (parentCat._id || parentCat.id) : '';
     const pLevel = parentCat ? (parentCat.level || 1) : 0;
     const nextLevel = parentCat ? Math.min(pLevel + 1, 3) : 1;
+    const nextOrder = getNextCategoryOrder(pid);
     setCategoryFormData({
       name: '',
       description: '',
       slug: '',
       parent_id: pid,
       level: nextLevel,
-      order: 0,
+      order: nextOrder,
       is_active: true
     });
     setIsCategoryModalOpen(true);
@@ -351,80 +386,100 @@ export default function AdminDashboardPage() {
   };
 
   // ==========================================
-  // FILTER GROUP HANDLERS
+  // SUBCATEGORY HANDLERS (formerly Filter Groups)
   // ==========================================
-  const handleOpenCreateFilterGroup = (categoryId) => {
-    setEditingFilterGroup(null);
-    setFilterGroupFormData({ category_id: categoryId, name: '', is_required: false });
-    setIsFilterGroupModalOpen(true);
+  const handleOpenCreateSubcategory = (categoryId) => {
+    setEditingSubcategory(null);
+    const nextOrder = getNextSubcategoryOrder(categoryId);
+    setSubcategoryFormData({ category_id: categoryId, name: '', is_required: false, order: nextOrder });
+    setIsSubcategoryModalOpen(true);
   };
 
-  const handleOpenEditFilterGroup = (group) => {
-    setEditingFilterGroup(group);
-    setFilterGroupFormData({
-      category_id: group.category_id?._id || group.category_id || '',
-      name: group.name,
-      is_required: Boolean(group.is_required)
+  const handleOpenEditSubcategory = (sub) => {
+    setEditingSubcategory(sub);
+    setSubcategoryFormData({
+      category_id: sub.category_id?._id || sub.category_id || '',
+      name: sub.name,
+      is_required: Boolean(sub.is_required),
+      order: sub.order !== undefined ? Number(sub.order) : 0
     });
-    setIsFilterGroupModalOpen(true);
+    setIsSubcategoryModalOpen(true);
   };
 
-  const handleSaveFilterGroup = async (e) => {
+  const handleSaveSubcategory = async (e) => {
     e.preventDefault();
-    if (!filterGroupFormData.name.trim()) {
-      showToast('Please enter filter group name', 'orange');
+    if (!subcategoryFormData.name.trim()) {
+      showToast('Please enter subcategory name', 'orange');
       return;
     }
 
     try {
-      const url = editingFilterGroup
-        ? `http://localhost:5000/api/categories/filter-groups/${editingFilterGroup._id || editingFilterGroup.id}`
-        : 'http://localhost:5000/api/categories/filter-groups';
-      const method = editingFilterGroup ? 'PUT' : 'POST';
+      const url = editingSubcategory
+        ? `http://localhost:5000/api/categories/subcategories/${editingSubcategory._id || editingSubcategory.id}`
+        : 'http://localhost:5000/api/categories/subcategories';
+      const method = editingSubcategory ? 'PUT' : 'POST';
 
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(filterGroupFormData)
+        body: JSON.stringify(subcategoryFormData)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Error');
 
-      showToast(`Filter Group <strong>${filterGroupFormData.name}</strong> ${editingFilterGroup ? 'updated' : 'created'}!`, 'teal');
+      clientCache.invalidate('categories');
+      showToast(`Subcategory <strong>${subcategoryFormData.name}</strong> ${editingSubcategory ? 'updated' : 'created'}!`, 'teal');
       await loadData();
     } catch (err) {
-      showToast('Failed to save filter group', 'orange');
+      showToast('Failed to save subcategory', 'orange');
     }
 
-    setIsFilterGroupModalOpen(false);
+    setIsSubcategoryModalOpen(false);
   };
 
-  const handleDeleteFilterGroup = async (group) => {
-    if (!window.confirm(`Delete filter group "${group.name}" and all its options?`)) return;
+  const handleDeleteSubcategory = async (sub) => {
+    if (!window.confirm(`Delete subcategory "${sub.name}" and all its options?`)) return;
     try {
-      await fetch(`http://localhost:5000/api/categories/filter-groups/${group._id || group.id}`, { method: 'DELETE' });
-      showToast(`Filter Group <strong>${group.name}</strong> removed`, 'orange');
+      await fetch(`http://localhost:5000/api/categories/subcategories/${sub._id || sub.id}`, { method: 'DELETE' });
+      clientCache.invalidate('categories');
+      showToast(`Subcategory <strong>${sub.name}</strong> removed`, 'orange');
       await loadData();
     } catch (err) {
-      showToast('Failed to delete filter group', 'orange');
+      showToast('Failed to delete subcategory', 'orange');
     }
   };
+
+  // Backward compatibility alias functions
+  const handleOpenCreateFilterGroup = handleOpenCreateSubcategory;
+  const handleOpenEditFilterGroup = handleOpenEditSubcategory;
+  const handleSaveFilterGroup = handleSaveSubcategory;
+  const handleDeleteFilterGroup = handleDeleteSubcategory;
 
   // ==========================================
   // FILTER OPTION HANDLERS
   // ==========================================
-  const handleOpenCreateFilterOption = (filterGroupId) => {
+  const handleOpenCreateFilterOption = (subcategoryId) => {
     setEditingFilterOption(null);
-    setFilterOptionFormData({ filter_group_id: filterGroupId, name: '', slug: '' });
+    const nextOrder = getNextFilterOptionOrder(subcategoryId);
+    setFilterOptionFormData({
+      subcategory_id: subcategoryId,
+      filter_group_id: subcategoryId,
+      name: '',
+      slug: '',
+      order: nextOrder
+    });
     setIsFilterOptionModalOpen(true);
   };
 
   const handleOpenEditFilterOption = (option) => {
     setEditingFilterOption(option);
+    const parentId = option.subcategory_id?._id || option.subcategory_id || option.filter_group_id?._id || option.filter_group_id || '';
     setFilterOptionFormData({
-      filter_group_id: option.filter_group_id?._id || option.filter_group_id || '',
+      subcategory_id: parentId,
+      filter_group_id: parentId,
       name: option.name,
-      slug: option.slug || ''
+      slug: option.slug || '',
+      order: option.order !== undefined ? Number(option.order) : 0
     });
     setIsFilterOptionModalOpen(true);
   };
@@ -450,6 +505,7 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Error');
 
+      clientCache.invalidate('categories');
       showToast(`Filter Option <strong>${filterOptionFormData.name}</strong> ${editingFilterOption ? 'updated' : 'created'}!`, 'teal');
       await loadData();
     } catch (err) {
@@ -462,6 +518,7 @@ export default function AdminDashboardPage() {
   const handleDeleteFilterOption = async (option) => {
     try {
       await fetch(`http://localhost:5000/api/categories/filter-options/${option._id || option.id}`, { method: 'DELETE' });
+      clientCache.invalidate('categories');
       showToast(`Filter Option <strong>${option.name}</strong> deleted`, 'orange');
       await loadData();
     } catch (err) {
@@ -526,10 +583,22 @@ export default function AdminDashboardPage() {
         : 'http://localhost:5000/api/books';
       const method = editingBook ? 'PUT' : 'POST';
 
+      const payload = {
+        ...bookFormData,
+        title: bookFormData.title.trim(),
+        author_or_publisher: bookFormData.author_or_publisher.trim(),
+        original_price: Number(bookFormData.original_price),
+        expected_price: Number(bookFormData.expected_price),
+        category_id: bookFormData.category_id || null,
+        book_type: bookFormData.book_type || 'reseller',
+        status: bookFormData.status || 'ACTIVE',
+        filter_option_ids: bookFormData.filter_option_ids || []
+      };
+
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bookFormData)
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Error');
@@ -595,7 +664,7 @@ export default function AdminDashboardPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col md:flex-row font-sans">
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col md:flex-row font-sans md:h-screen md:overflow-hidden">
       {/* Mobile Top Header (Visible only on < md) */}
       <header className="md:hidden bg-[#142534] border-b border-slate-800 p-4 flex items-center justify-between sticky top-0 z-40">
         <div className="flex items-center gap-3">
@@ -621,20 +690,14 @@ export default function AdminDashboardPage() {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => navigate('/')}
-            className="text-[11px] font-bold bg-emerald-500/20 text-emerald-400 px-2.5 py-1 rounded-lg border border-emerald-500/30 transition"
-          >
-            🛒 Store
-          </button>
-          <button
             onClick={() => {
               logout();
               navigate('/admin/login');
             }}
-            className="p-1.5 text-rose-400 hover:bg-rose-500/20 rounded-lg transition"
+            className="p-1.5 text-rose-400 hover:bg-rose-500/20 rounded-lg transition cursor-pointer"
             title="Sign Out"
           >
-            <Lock className="w-4 h-4" />
+            Signout 
           </button>
         </div>
       </header>
@@ -647,8 +710,8 @@ export default function AdminDashboardPage() {
         />
       )}
 
-      {/* Sidebar (Drawer on mobile, Sticky sidebar on desktop) */}
-      <aside className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#142534] border-r border-slate-800/50 p-5 space-y-6 flex flex-col justify-between transform transition-transform duration-300 ease-in-out md:static md:translate-x-0 md:w-64 md:sticky md:top-0 md:h-screen md:overflow-y-auto shrink-0 ${
+      {/* Fixed Left Sidebar (Drawer on mobile, Fixed full-height sidebar on desktop) */}
+      <aside className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#142534] border-r border-slate-800/50 p-5 space-y-6 flex flex-col justify-between transform transition-transform duration-300 ease-in-out md:static md:translate-x-0 md:w-64 md:h-full md:overflow-y-auto shrink-0 ${
         isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'
       }`}>
         <div className="space-y-6">
@@ -746,8 +809,8 @@ export default function AdminDashboardPage() {
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <main className="flex-1 p-4 sm:p-6 md:p-8 space-y-6 md:space-y-8 overflow-y-auto min-w-0">
+      {/* Main Content Area - Independently scrollable on desktop */}
+      <main className="flex-1 p-4 sm:p-6 md:p-8 space-y-6 md:space-y-8 md:h-full overflow-y-auto min-w-0 scroll-smooth">
         {isLoading && ordersList.length === 0 && booksList.length === 0 ? (
           <AdminDashboardSkeleton />
         ) : (
@@ -785,14 +848,6 @@ export default function AdminDashboardPage() {
                 className="bg-transparent focus:outline-hidden text-slate-900 w-full placeholder-slate-400"
               />
             </div>
-
-            <button
-              onClick={() => navigate('/')}
-              className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs rounded-xl border border-emerald-200 transition cursor-pointer flex items-center gap-1.5 shadow-sm"
-              title="Browse Marketplace as Admin"
-            >
-              <span>🛒 View Marketplace</span>
-            </button>
 
             <button
               onClick={handleExportPDF}
@@ -1150,7 +1205,7 @@ export default function AdminDashboardPage() {
                 className="px-4 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>+ Create Category</span>
+                <span> Create Category</span>
               </button>
             </div>
 
@@ -1162,7 +1217,7 @@ export default function AdminDashboardPage() {
                   onClick={handleOpenCreateCategory}
                   className="mt-2 px-4 py-1.5 bg-[#0B444C] text-white font-bold text-xs rounded-xl cursor-pointer"
                 >
-                  + Create Category
+                   Create Category
                 </button>
               </div>
             ) : (
@@ -1218,22 +1273,12 @@ export default function AdminDashboardPage() {
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
-                            {/* Create Subcategory Button */}
-                            {(cat.level || 1) < 3 && (
-                              <button
-                                onClick={() => handleOpenCreateCategory(cat)}
-                                className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-lg border border-blue-200 transition flex items-center gap-1 cursor-pointer"
-                                title={`Add subcategory under ${cat.name}`}
-                              >
-                                <Plus className="w-3.5 h-3.5" /> + Subcategory
-                              </button>
-                            )}
-
                             <button
-                              onClick={() => handleOpenCreateFilterGroup(cat._id || cat.id)}
+                              onClick={() => handleOpenCreateSubcategory(cat._id || cat.id)}
                               className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition flex items-center gap-1 cursor-pointer"
+                              title={`Add subcategory under ${cat.name}`}
                             >
-                              <Plus className="w-3.5 h-3.5" /> + Filter Group
+                              <Plus className="w-3.5 h-3.5" /> Subcategory 
                             </button>
                             <button
                               onClick={() => handleOpenEditCategory(cat)}
@@ -1252,17 +1297,17 @@ export default function AdminDashboardPage() {
 
                         <div className="pl-0 sm:pl-4 space-y-3">
                           <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">
-                            FILTER GROUPS &amp; OPTIONS ({groups.length})
+                            SUBCATEGORIES &amp; FILTER OPTIONS ({groups.length})
                           </span>
 
                           {groups.length === 0 ? (
                             <div className="p-3.5 bg-white rounded-xl border border-dashed border-slate-200 text-slate-400 text-xs flex items-center justify-between">
-                              <span>No filter groups yet for this category.</span>
+                              <span>No subcategories yet for this category.</span>
                               <button
-                                onClick={() => handleOpenCreateFilterGroup(cat._id || cat.id)}
+                                onClick={() => handleOpenCreateSubcategory(cat._id || cat.id)}
                                 className="text-[#105963] font-bold hover:underline cursor-pointer"
                               >
-                                + Add First Filter Group
+                                + Add First Subcategory
                               </button>
                             </div>
                           ) : (
@@ -1270,8 +1315,11 @@ export default function AdminDashboardPage() {
                               {groups.map((group) => (
                                 <div key={group._id || group.id} className="p-4 bg-white rounded-xl border border-slate-200 space-y-3 shadow-xs">
                                   <div className="flex items-center justify-between">
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex items-center gap-2 flex-wrap">
                                       <span className="font-bold text-xs text-slate-800">{group.name}</span>
+                                      <span className="text-[10px] font-mono bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">
+                                        Order: {group.order ?? 0}
+                                      </span>
                                       {group.is_required && (
                                         <span className="text-[9px] font-black uppercase bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
                                           Required
@@ -1286,14 +1334,16 @@ export default function AdminDashboardPage() {
                                         + Option
                                       </button>
                                       <button
-                                        onClick={() => handleOpenEditFilterGroup(group)}
+                                        onClick={() => handleOpenEditSubcategory(group)}
                                         className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+                                        title="Edit subcategory"
                                       >
                                         <Edit2 className="w-3 h-3" />
                                       </button>
                                       <button
-                                        onClick={() => handleDeleteFilterGroup(group)}
+                                        onClick={() => handleDeleteSubcategory(group)}
                                         className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                                        title="Delete subcategory"
                                       >
                                         <Trash2 className="w-3 h-3" />
                                       </button>
@@ -1309,10 +1359,18 @@ export default function AdminDashboardPage() {
                                           key={opt._id || opt.id}
                                           className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold rounded-lg border border-slate-200"
                                         >
+                                          <span className="opacity-60 text-[9px] font-mono font-bold">#{opt.order ?? 0}</span>
                                           <span>{opt.name}</span>
                                           <button
+                                            onClick={() => handleOpenEditFilterOption(opt)}
+                                            className="text-slate-400 hover:text-slate-700 ml-1 cursor-pointer text-[10px]"
+                                            title="Edit option"
+                                          >
+                                            ✎
+                                          </button>
+                                          <button
                                             onClick={() => handleDeleteFilterOption(opt)}
-                                            className="text-slate-400 hover:text-rose-600 ml-0.5 cursor-pointer"
+                                            className="text-slate-400 hover:text-rose-600 ml-0.5 cursor-pointer font-bold"
                                             title="Delete option"
                                           >
                                             ×
@@ -1753,10 +1811,12 @@ export default function AdminDashboardPage() {
                     const pid = e.target.value;
                     const parent = categoryTree.find(c => (c._id || c.id) === pid);
                     const nextLevel = parent ? Math.min((parent.level || 1) + 1, 3) : 1;
+                    const nextOrder = editingCategory ? categoryFormData.order : getNextCategoryOrder(pid);
                     setCategoryFormData({
                       ...categoryFormData,
                       parent_id: pid,
-                      level: nextLevel
+                      level: nextLevel,
+                      order: nextOrder
                     });
                   }}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
@@ -1859,8 +1919,8 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* ================= CREATE / EDIT FILTER GROUP MODAL ================= */}
-      {isFilterGroupModalOpen && (
+      {/* ================= CREATE / EDIT SUBCATEGORY MODAL ================= */}
+      {isSubcategoryModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-6 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -1869,24 +1929,32 @@ export default function AdminDashboardPage() {
                   <Filter className="w-4 h-4" />
                 </div>
                 <h3 className="font-black text-slate-900 text-base">
-                  {editingFilterGroup ? 'Edit Filter Group' : 'Add Filter Group'}
+                  {editingSubcategory ? 'Edit Subcategory' : 'Add Subcategory'}
                 </h3>
               </div>
               <button
-                onClick={() => setIsFilterGroupModalOpen(false)}
+                onClick={() => setIsSubcategoryModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveFilterGroup} className="space-y-4 text-xs">
+            <form onSubmit={handleSaveSubcategory} className="space-y-4 text-xs">
               <div className="space-y-1.5">
-                <label className="font-bold text-slate-700">Category *</label>
+                <label className="font-bold text-slate-700">Parent Category *</label>
                 <select
                   required
-                  value={filterGroupFormData.category_id}
-                  onChange={(e) => setFilterGroupFormData({ ...filterGroupFormData, category_id: e.target.value })}
+                  value={subcategoryFormData.category_id}
+                  onChange={(e) => {
+                    const newCatId = e.target.value;
+                    const nextOrder = editingSubcategory ? subcategoryFormData.order : getNextSubcategoryOrder(newCatId);
+                    setSubcategoryFormData({
+                      ...subcategoryFormData,
+                      category_id: newCatId,
+                      order: nextOrder
+                    });
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                 >
                   <option value="">Select Category</option>
@@ -1902,34 +1970,48 @@ export default function AdminDashboardPage() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold text-slate-700">Filter Group Name *</label>
+                <label className="font-bold text-slate-700">Subcategory Name *</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Branch / Stream, Semester, Subject, Examination"
-                  value={filterGroupFormData.name}
-                  onChange={(e) => setFilterGroupFormData({ ...filterGroupFormData, name: e.target.value })}
+                  placeholder="e.g. Semester, Standard / Class, Educational Board, Genre, Degree Stream"
+                  value={subcategoryFormData.name}
+                  onChange={(e) => setSubcategoryFormData({ ...subcategoryFormData, name: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                 />
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="checkbox"
-                  id="fg_is_required"
-                  checked={filterGroupFormData.is_required}
-                  onChange={(e) => setFilterGroupFormData({ ...filterGroupFormData, is_required: e.target.checked })}
-                  className="w-4 h-4 rounded text-[#0B444C] focus:ring-[#0B444C] border-slate-300 cursor-pointer"
-                />
-                <label htmlFor="fg_is_required" className="font-bold text-slate-700 cursor-pointer">
-                  Required field when sellers list books in this category
-                </label>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Display Order</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="1"
+                    value={subcategoryFormData.order ?? 0}
+                    onChange={(e) => setSubcategoryFormData({ ...subcategoryFormData, order: Number(e.target.value) })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 pt-6">
+                  <input
+                    type="checkbox"
+                    id="sub_is_required"
+                    checked={subcategoryFormData.is_required}
+                    onChange={(e) => setSubcategoryFormData({ ...subcategoryFormData, is_required: e.target.checked })}
+                    className="w-4 h-4 rounded text-[#0B444C] focus:ring-[#0B444C] border-slate-300 cursor-pointer"
+                  />
+                  <label htmlFor="sub_is_required" className="font-bold text-slate-700 cursor-pointer">
+                    Required field
+                  </label>
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setIsFilterGroupModalOpen(false)}
+                  onClick={() => setIsSubcategoryModalOpen(false)}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer"
                 >
                   Cancel
@@ -1939,7 +2021,7 @@ export default function AdminDashboardPage() {
                   className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  {editingFilterGroup ? 'Update Filter Group' : 'Save Filter Group'}
+                  {editingSubcategory ? 'Update Subcategory' : 'Save Subcategory'}
                 </button>
               </div>
             </form>
@@ -1970,15 +2052,24 @@ export default function AdminDashboardPage() {
 
             <form onSubmit={handleSaveFilterOption} className="space-y-4 text-xs">
               <div className="space-y-1.5">
-                <label className="font-bold text-slate-700">Filter Group *</label>
+                <label className="font-bold text-slate-700">Subcategory *</label>
                 <select
                   required
-                  value={filterOptionFormData.filter_group_id}
-                  onChange={(e) => setFilterOptionFormData({ ...filterOptionFormData, filter_group_id: e.target.value })}
+                  value={filterOptionFormData.subcategory_id || filterOptionFormData.filter_group_id}
+                  onChange={(e) => {
+                    const newSubId = e.target.value;
+                    const nextOrder = editingFilterOption ? filterOptionFormData.order : getNextFilterOptionOrder(newSubId);
+                    setFilterOptionFormData({
+                      ...filterOptionFormData,
+                      subcategory_id: newSubId,
+                      filter_group_id: newSubId,
+                      order: nextOrder
+                    });
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                 >
-                  <option value="">Select Filter Group</option>
-                  {categoryTree.flatMap(c => (c.groups || []).map(g => ({ ...g, categoryName: c.name }))).map((grp) => (
+                  <option value="">Select Subcategory</option>
+                  {categoryTree.flatMap(c => (c.subcategories || c.groups || []).map(g => ({ ...g, categoryName: c.name }))).map((grp) => (
                     <option key={grp._id || grp.id} value={grp._id || grp.id}>
                       {grp.name} ({grp.categoryName})
                     </option>
@@ -1991,22 +2082,36 @@ export default function AdminDashboardPage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Computer Science (CSE), Semester 4, NCERT, Gate 2025"
+                  placeholder="e.g. Semester 1, Class 10, CBSE, NCERT, Paperback"
                   value={filterOptionFormData.name}
                   onChange={(e) => setFilterOptionFormData({ ...filterOptionFormData, name: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="font-bold text-slate-700">Slug (Optional)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. cse, sem-4, ncert"
-                  value={filterOptionFormData.slug}
-                  onChange={(e) => setFilterOptionFormData({ ...filterOptionFormData, slug: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Slug (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. sem-1, class-10, cbse"
+                    value={filterOptionFormData.slug}
+                    onChange={(e) => setFilterOptionFormData({ ...filterOptionFormData, slug: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Display Order</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="1"
+                    value={filterOptionFormData.order ?? 0}
+                    onChange={(e) => setFilterOptionFormData({ ...filterOptionFormData, order: Number(e.target.value) })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
@@ -2217,19 +2322,20 @@ export default function AdminDashboardPage() {
 
                 {(() => {
                   const selectedCategoryNode = categoryTree.find(c => (c._id || c.id) === bookFormData.category_id);
-                  if (!selectedCategoryNode || !selectedCategoryNode.groups || selectedCategoryNode.groups.length === 0) {
+                  const subcategoriesList = selectedCategoryNode?.subcategories || selectedCategoryNode?.groups || [];
+                  if (!selectedCategoryNode || subcategoriesList.length === 0) {
                     return (
                       <p className="text-[11px] text-slate-400 italic py-2">
                         {bookFormData.category_id
-                          ? 'No filter groups created for this category yet. Add Filter Groups in the Categories tab.'
-                          : 'Select a category above to view its filter attributes (e.g. Branch, Semester, Subject).'}
+                          ? 'No subcategories created for this category yet. Add Subcategories in the Categories tab.'
+                          : 'Select a category above to view its subcategory filters (e.g. Semester, Standard, Board, Branch).'}
                       </p>
                     );
                   }
 
                   return (
                     <div className="space-y-3">
-                      {selectedCategoryNode.groups.map(group => (
+                      {subcategoriesList.map(group => (
                         <div key={group._id || group.id} className="space-y-1.5 bg-white p-3 rounded-xl border border-slate-200/80">
                           <span className="font-bold text-[11px] text-slate-800 flex items-center gap-1">
                             {group.name}

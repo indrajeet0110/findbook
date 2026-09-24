@@ -350,9 +350,9 @@ export default function BooksPage() {
               </div>
             </div>
 
-            {/* Dynamic Sub-Filters from Category Filter Groups */}
+            {/* Dynamic Sub-Filters from Category Subcategories */}
             {activeCategoryTree.map(cat => (
-              (cat.filterGroups || []).map(group => {
+              (cat.subcategories || cat.filterGroups || cat.groups || []).map(group => {
                 const grpId = group._id || group.id;
                 const options = group.filterOptions || group.options || [];
                 if (options.length === 0) return null;

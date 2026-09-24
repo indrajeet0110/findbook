@@ -227,9 +227,16 @@ export const updateBook = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Not authorized to edit this listing' });
     }
 
+    const updateData = { ...req.body };
+    if (updateData.category_id === '' || updateData.category_id === 'null') {
+      updateData.category_id = null;
+    }
+    if (updateData.original_price !== undefined) updateData.original_price = Number(updateData.original_price);
+    if (updateData.expected_price !== undefined) updateData.expected_price = Number(updateData.expected_price);
+
     const updatedBook = await Book.findByIdAndUpdate(
       req.params.id,
-      { $set: req.body },
+      { $set: updateData },
       { new: true, runValidators: true }
     );
 

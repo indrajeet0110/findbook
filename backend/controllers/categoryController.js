@@ -1,5 +1,5 @@
 import Category from '../models/Category.js';
-import FilterGroup from '../models/FilterGroup.js';
+import Subcategory from '../models/Subcategory.js';
 import FilterOption from '../models/FilterOption.js';
 
 // ==========================================
@@ -73,7 +73,6 @@ export const createCategory = async (req, res) => {
 
     const generatedSlug = (slug || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
-    // Determine level automatically if parent_id is provided
     let calculatedLevel = level ? Number(level) : 1;
     let validParentId = null;
 
@@ -158,81 +157,89 @@ export const updateCategory = async (req, res) => {
 export const deleteCategory = async (req, res) => {
   try {
     const categoryId = req.params.id;
-    
-    // Find associated filter groups to clean up children options
-    const groups = await FilterGroup.find({ category_id: categoryId });
-    const groupIds = groups.map(g => g._id);
 
-    // Delete child filter options & filter groups
-    await FilterOption.deleteMany({ filter_group_id: { $in: groupIds } });
-    await FilterGroup.deleteMany({ category_id: categoryId });
+    // Find associated subcategories to clean up child options
+    const subs = await Subcategory.find({ category_id: categoryId });
+    const subIds = subs.map(s => s._id);
+
+    // Delete child filter options & subcategories
+    await FilterOption.deleteMany({
+      $or: [
+        { subcategory_id: { $in: subIds } },
+        { filter_group_id: { $in: subIds } }
+      ]
+    });
+    await Subcategory.deleteMany({ category_id: categoryId });
 
     // Also update any child categories pointing to this as parent to null
     await Category.updateMany({ parent_id: categoryId }, { parent_id: null, level: 1 });
 
     await Category.findByIdAndDelete(categoryId);
 
-    res.json({ success: true, message: 'Category and its filter hierarchy deleted successfully' });
+    res.json({ success: true, message: 'Category and its subcategory hierarchy deleted successfully' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
 // ==========================================
-// FILTER GROUP CONTROLLERS
+// SUBCATEGORY CONTROLLERS (formerly FilterGroup)
 // ==========================================
 
-export const getFilterGroups = async (req, res) => {
+export const getSubcategories = async (req, res) => {
   try {
     const { category_id } = req.query;
     const query = category_id ? { category_id } : {};
-    const groups = await FilterGroup.find(query)
+    const subcategories = await Subcategory.find(query)
       .populate('category_id', 'name slug level parent_id')
       .sort({ order: 1, createdAt: 1 });
 
     res.json({
       success: true,
-      count: groups.length,
-      data: groups
+      count: subcategories.length,
+      data: subcategories
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-export const getFilterGroupById = async (req, res) => {
+export const getSubcategoryById = async (req, res) => {
   try {
-    const group = await FilterGroup.findById(req.params.id).populate('category_id', 'name slug level parent_id');
-    if (!group) {
-      return res.status(404).json({ success: false, message: 'Filter Group not found' });
+    const sub = await Subcategory.findById(req.params.id).populate('category_id', 'name slug level parent_id');
+    if (!sub) {
+      return res.status(404).json({ success: false, message: 'Subcategory not found' });
     }
-    res.json({ success: true, data: group });
+    res.json({ success: true, data: sub });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-export const createFilterGroup = async (req, res) => {
+export const createSubcategory = async (req, res) => {
   try {
-    const { category_id, name, is_required, order } = req.body;
+    const { category_id, name, is_required, order, slug } = req.body;
 
     if (!category_id || !name || !name.trim()) {
-      return res.status(400).json({ success: false, message: 'Category ID and Filter Group name are required' });
+      return res.status(400).json({ success: false, message: 'Category ID and Subcategory name are required' });
     }
 
-    const group = new FilterGroup({
+    const generatedSlug = (slug || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+
+    const subcategory = new Subcategory({
       category_id,
       name: name.trim(),
+      slug: generatedSlug,
       is_required: Boolean(is_required),
       order: order !== undefined ? Number(order) : 0
     });
 
-    const saved = await group.save();
-    const populated = await FilterGroup.findById(saved._id).populate('category_id', 'name');
+    const saved = await subcategory.save();
+    const populated = await Subcategory.findById(saved._id).populate('category_id', 'name');
 
     res.status(201).json({
       success: true,
-      message: 'Filter Group created successfully!',
+      message: 'Subcategory created successfully!',
       data: populated
     });
   } catch (error) {
@@ -240,38 +247,51 @@ export const createFilterGroup = async (req, res) => {
   }
 };
 
-export const updateFilterGroup = async (req, res) => {
+export const updateSubcategory = async (req, res) => {
   try {
-    const { name, is_required, category_id, order } = req.body;
-    const group = await FilterGroup.findById(req.params.id);
+    const { name, is_required, category_id, order, slug } = req.body;
+    const subcategory = await Subcategory.findById(req.params.id);
 
-    if (!group) {
-      return res.status(404).json({ success: false, message: 'Filter Group not found' });
+    if (!subcategory) {
+      return res.status(404).json({ success: false, message: 'Subcategory not found' });
     }
 
-    if (name) group.name = name.trim();
-    if (is_required !== undefined) group.is_required = Boolean(is_required);
-    if (category_id) group.category_id = category_id;
-    if (order !== undefined) group.order = Number(order);
+    if (name) subcategory.name = name.trim();
+    if (slug) subcategory.slug = slug.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    if (is_required !== undefined) subcategory.is_required = Boolean(is_required);
+    if (category_id) subcategory.category_id = category_id;
+    if (order !== undefined) subcategory.order = Number(order);
 
-    const updated = await group.save();
-    res.json({ success: true, message: 'Filter Group updated successfully', data: updated });
+    const updated = await subcategory.save();
+    res.json({ success: true, message: 'Subcategory updated successfully', data: updated });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
   }
 };
 
-export const deleteFilterGroup = async (req, res) => {
+export const deleteSubcategory = async (req, res) => {
   try {
-    const groupId = req.params.id;
-    await FilterOption.deleteMany({ filter_group_id: groupId });
-    await FilterGroup.findByIdAndDelete(groupId);
+    const subId = req.params.id;
+    await FilterOption.deleteMany({
+      $or: [
+        { subcategory_id: subId },
+        { filter_group_id: subId }
+      ]
+    });
+    await Subcategory.findByIdAndDelete(subId);
 
-    res.json({ success: true, message: 'Filter Group and its options deleted successfully' });
+    res.json({ success: true, message: 'Subcategory and its options deleted successfully' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+// Aliases for backward compatibility
+export const getFilterGroups = getSubcategories;
+export const getFilterGroupById = getSubcategoryById;
+export const createFilterGroup = createSubcategory;
+export const updateFilterGroup = updateSubcategory;
+export const deleteFilterGroup = deleteSubcategory;
 
 // ==========================================
 // FILTER OPTION CONTROLLERS
@@ -279,10 +299,16 @@ export const deleteFilterGroup = async (req, res) => {
 
 export const getFilterOptions = async (req, res) => {
   try {
-    const { filter_group_id } = req.query;
-    const query = filter_group_id ? { filter_group_id } : {};
+    const targetId = req.query.subcategory_id || req.query.filter_group_id;
+    const query = targetId ? {
+      $or: [
+        { subcategory_id: targetId },
+        { filter_group_id: targetId }
+      ]
+    } : {};
+
     const options = await FilterOption.find(query).populate({
-      path: 'filter_group_id',
+      path: 'subcategory_id',
       select: 'name category_id order',
       populate: { path: 'category_id', select: 'name' }
     }).sort({ order: 1, createdAt: 1 });
@@ -300,7 +326,7 @@ export const getFilterOptions = async (req, res) => {
 export const getFilterOptionById = async (req, res) => {
   try {
     const option = await FilterOption.findById(req.params.id).populate({
-      path: 'filter_group_id',
+      path: 'subcategory_id',
       select: 'name category_id order',
       populate: { path: 'category_id', select: 'name' }
     });
@@ -315,16 +341,18 @@ export const getFilterOptionById = async (req, res) => {
 
 export const createFilterOption = async (req, res) => {
   try {
-    const { filter_group_id, name, slug, order } = req.body;
+    const parentSubId = req.body.subcategory_id || req.body.filter_group_id;
+    const { name, slug, order } = req.body;
 
-    if (!filter_group_id || !name || !name.trim()) {
-      return res.status(400).json({ success: false, message: 'Filter Group ID and Option name are required' });
+    if (!parentSubId || !name || !name.trim()) {
+      return res.status(400).json({ success: false, message: 'Subcategory ID and Option name are required' });
     }
 
     const generatedSlug = (slug || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
     const option = new FilterOption({
-      filter_group_id,
+      subcategory_id: parentSubId,
+      filter_group_id: parentSubId,
       name: name.trim(),
       slug: generatedSlug,
       order: order !== undefined ? Number(order) : 0
@@ -343,17 +371,22 @@ export const createFilterOption = async (req, res) => {
 
 export const updateFilterOption = async (req, res) => {
   try {
-    const { name, slug, filter_group_id, order } = req.body;
+    const { name, slug, subcategory_id, filter_group_id, order } = req.body;
     const option = await FilterOption.findById(req.params.id);
 
     if (!option) {
       return res.status(404).json({ success: false, message: 'Filter Option not found' });
     }
 
+    const parentSubId = subcategory_id || filter_group_id;
+
     if (name) option.name = name.trim();
     if (slug) option.slug = slug.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
     else if (name) option.slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-    if (filter_group_id) option.filter_group_id = filter_group_id;
+    if (parentSubId) {
+      option.subcategory_id = parentSubId;
+      option.filter_group_id = parentSubId;
+    }
     if (order !== undefined) option.order = Number(order);
 
     const updated = await option.save();
@@ -373,7 +406,7 @@ export const deleteFilterOption = async (req, res) => {
 };
 
 // ==========================================
-// UNIFIED CATEGORY HIERARCHY TREE
+// UNIFIED CATEGORY & SUBCATEGORY HIERARCHY TREE
 // ==========================================
 
 export const getCategoryTree = async (req, res) => {
@@ -383,25 +416,29 @@ export const getCategoryTree = async (req, res) => {
       .populate('parent_id', 'name slug level')
       .sort({ order: 1, name: 1 })
       .lean();
-    const groups = await FilterGroup.find().sort({ order: 1, createdAt: 1 }).lean();
+    const subcategories = await Subcategory.find().sort({ order: 1, createdAt: 1 }).lean();
     const options = await FilterOption.find().sort({ order: 1, createdAt: 1 }).lean();
 
     const tree = categories.map(cat => {
-      const catGroups = groups
-        .filter(g => g.category_id?.toString() === cat._id?.toString())
-        .map(g => {
-          const groupOptions = options.filter(o => o.filter_group_id?.toString() === g._id?.toString());
+      const catSubcategories = subcategories
+        .filter(s => s.category_id?.toString() === cat._id?.toString())
+        .map(s => {
+          const subOptions = options.filter(o =>
+            (o.subcategory_id?.toString() === s._id?.toString()) ||
+            (o.filter_group_id?.toString() === s._id?.toString())
+          );
           return {
-            ...g,
-            options: groupOptions,
-            filterOptions: groupOptions
+            ...s,
+            options: subOptions,
+            filterOptions: subOptions
           };
         });
 
       return {
         ...cat,
-        groups: catGroups,
-        filterGroups: catGroups
+        subcategories: catSubcategories,
+        groups: catSubcategories,
+        filterGroups: catSubcategories
       };
     });
 
@@ -424,12 +461,10 @@ export const getMegaMenuTree = async (req, res) => {
       .sort({ order: 1, name: 1 })
       .lean();
 
-    // 1. Partition into levels
     const level1 = allCategories.filter(c => !c.parent_id || c.level === 1);
     const level2 = allCategories.filter(c => c.level === 2);
     const level3 = allCategories.filter(c => c.level === 3);
 
-    // 2. Assemble 3-tier hierarchy
     const megaMenuTree = level1.map(root => {
       const subcategories = level2
         .filter(sub => String(sub.parent_id) === String(root._id))

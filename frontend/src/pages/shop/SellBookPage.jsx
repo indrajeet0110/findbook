@@ -342,12 +342,12 @@ export default function SellBookPage() {
                     </div>
                   </div>
 
-                  {/* Dynamic Category Attributes (Filter Groups & Filter Options) */}
-                  {(currentCategory.groups || currentCategory.filterGroups || []).length > 0 && (
+                  {/* Dynamic Category Attributes (Subcategories & Filter Options) */}
+                  {(currentCategory.subcategories || currentCategory.groups || currentCategory.filterGroups || []).length > 0 && (
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-extrabold text-[#0B444C] uppercase tracking-wider">
-                          Dynamic Filter Attributes &middot; {currentCategory.name}
+                          Subcategory Specifications &middot; {currentCategory.name}
                         </span>
                         <span className="text-[10px] bg-slate-200 text-slate-700 font-bold px-2 py-0.5 rounded">
                           {selectedFilterOptionIds.length} tags selected
@@ -355,7 +355,7 @@ export default function SellBookPage() {
                       </div>
 
                       <div className="space-y-3">
-                        {(currentCategory.groups || currentCategory.filterGroups || []).map((fg) => (
+                        {(currentCategory.subcategories || currentCategory.groups || currentCategory.filterGroups || []).map((fg) => (
                           <div key={fg._id || fg.id} className="space-y-1.5 bg-white p-3 rounded-lg border border-slate-200/80">
                             <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
                               {fg.name} {fg.is_required && <span className="text-rose-500">*</span>}
@@ -630,7 +630,7 @@ export default function SellBookPage() {
                     {currentCategory.name}
                   </span>
                 )}
-                {(currentCategory?.groups || currentCategory?.filterGroups || [])
+                {(currentCategory?.subcategories || currentCategory?.groups || currentCategory?.filterGroups || [])
                   .flatMap(g => g.options || [])
                   .filter(opt => selectedFilterOptionIds.includes(opt._id || opt.id))
                   .map(opt => (

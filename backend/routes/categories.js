@@ -5,11 +5,11 @@ import {
   createCategory,
   updateCategory,
   deleteCategory,
-  getFilterGroups,
-  getFilterGroupById,
-  createFilterGroup,
-  updateFilterGroup,
-  deleteFilterGroup,
+  getSubcategories,
+  getSubcategoryById,
+  createSubcategory,
+  updateSubcategory,
+  deleteSubcategory,
   getFilterOptions,
   getFilterOptionById,
   createFilterOption,
@@ -25,17 +25,24 @@ const router = express.Router();
 // 3-Tier Mega-Menu Hierarchy Tree (Cached for 10 minutes)
 router.get('/mega-menu', cacheResponse(600, 'categories'), getMegaMenuTree);
 
-// Unified Hierarchy Tree with Filter Groups (Cached for 10 minutes)
+// Unified Hierarchy Tree with Subcategories & Options (Cached for 10 minutes)
 router.get('/tree', cacheResponse(600, 'categories'), getCategoryTree);
 
-// Filter Groups Routes (Must precede /:id)
-router.get('/filter-groups', cacheResponse(600, 'categories'), getFilterGroups);
-router.get('/filter-groups/:id', cacheResponse(600, 'categories'), getFilterGroupById);
-router.post('/filter-groups', invalidateCache('categories'), createFilterGroup);
-router.put('/filter-groups/:id', invalidateCache('categories'), updateFilterGroup);
-router.delete('/filter-groups/:id', invalidateCache('categories'), deleteFilterGroup);
+// Subcategory Routes (formerly Filter Groups)
+router.get('/subcategories', cacheResponse(600, 'categories'), getSubcategories);
+router.get('/subcategories/:id', cacheResponse(600, 'categories'), getSubcategoryById);
+router.post('/subcategories', invalidateCache('categories'), createSubcategory);
+router.put('/subcategories/:id', invalidateCache('categories'), updateSubcategory);
+router.delete('/subcategories/:id', invalidateCache('categories'), deleteSubcategory);
 
-// Filter Options Routes (Must precede /:id)
+// Backward-compatible Filter Group Routes pointing to Subcategories
+router.get('/filter-groups', cacheResponse(600, 'categories'), getSubcategories);
+router.get('/filter-groups/:id', cacheResponse(600, 'categories'), getSubcategoryById);
+router.post('/filter-groups', invalidateCache('categories'), createSubcategory);
+router.put('/filter-groups/:id', invalidateCache('categories'), updateSubcategory);
+router.delete('/filter-groups/:id', invalidateCache('categories'), deleteSubcategory);
+
+// Filter Options Routes
 router.get('/filter-options', cacheResponse(600, 'categories'), getFilterOptions);
 router.get('/filter-options/:id', cacheResponse(600, 'categories'), getFilterOptionById);
 router.post('/filter-options', invalidateCache('categories'), createFilterOption);
