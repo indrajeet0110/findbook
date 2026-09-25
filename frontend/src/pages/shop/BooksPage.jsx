@@ -7,7 +7,7 @@ import Footer from '../../components/Footer';
 import BookCard from '../../components/BookCard';
 import {
   Grid, List, X, SlidersHorizontal, BookOpen, Star, ShieldCheck,
-  ChevronDown, RotateCcw, ArrowUpDown, Filter
+  ChevronDown, RotateCcw, ArrowUpDown, Filter, Sparkles
 } from 'lucide-react';
 import { cachedFetch } from '../../utils/cache';
 import { BookCardSkeleton } from '../../components/skeletons';
@@ -84,9 +84,22 @@ export default function BooksPage() {
     clearAllFilters();
   };
 
+  const searchQuery = useMemo(() => {
+    return new URLSearchParams(location.search).get('search')?.trim() || '';
+  }, [location.search]);
+
   // Filter books in real-time
   const filteredBooks = useMemo(() => {
     let list = books.filter(book => {
+      // Search query filter (matches title, author, condition)
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase();
+        const titleMatch = (book.title || '').toLowerCase().includes(q);
+        const authorMatch = (book.author_or_publisher || book.author || '').toLowerCase().includes(q);
+        const condMatch = (book.condition || '').toLowerCase().includes(q);
+        if (!titleMatch && !authorMatch && !condMatch) return false;
+      }
+
       // 0. Book condition / type filter ('new' vs 'reseller')
       if (selectedBookType !== 'ALL') {
         const bType = (book.book_type || 'reseller').toLowerCase();
@@ -484,6 +497,24 @@ export default function BooksPage() {
               </div>
             </div>
           </div>
+
+          {/* AI Search Query Banner */}
+          {searchQuery && (
+            <div className="bg-teal-50/80 border border-teal-200/90 rounded-2xl px-4 py-2.5 flex items-center justify-between text-xs text-[#0B444C] shadow-xs">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-teal-600 animate-pulse shrink-0" />
+                <span>
+                  AI Smart Search: results matching <strong className="font-bold underline decoration-teal-400">"{searchQuery}"</strong> ({filteredBooks.length} books found)
+                </span>
+              </div>
+              <button
+                onClick={() => navigate('/books')}
+                className="text-xs text-teal-700 hover:text-teal-900 font-bold underline cursor-pointer ml-3 shrink-0"
+              >
+                Clear Search
+              </button>
+            </div>
+          )}
 
           {/* Active Filter Chips */}
           {activeFiltersCount > 0 && (

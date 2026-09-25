@@ -1,7 +1,6 @@
 import User from '../models/User.js';
 import Book from '../models/Book.js';
 import Order from '../models/Order.js';
-import OrderItem from '../models/OrderItem.js';
 import Category from '../models/Category.js';
 import ContactMessage from '../models/ContactMessage.js';
 
@@ -54,17 +53,30 @@ export const getAdminOrders = async (req, res) => {
     const orders = await Order.find()
       .populate('buyer_id', 'firstName lastName email phone')
       .populate('delivery_address_id')
+      .populate('items.book_id')
       .sort({ createdAt: -1 });
 
-    const ordersWithItems = await Promise.all(
-      orders.map(async (order) => {
-        const items = await OrderItem.find({ order_id: order._id }).populate('book_id');
-        return {
-          ...order.toObject(),
-          items
-        };
-      })
-    );
+    const ordersWithItems = orders.map((order) => {
+      const items = (order.items && order.items.length > 0)
+        ? order.items.map(it => {
+            const b = it.book_id && typeof it.book_id === 'object' ? it.book_id : {};
+            return {
+              ...it,
+              book: b,
+              book_id: b._id || it.book_id,
+              title: b.title || it.title || 'Book',
+              author: b.author || b.author_or_publisher || it.author || '',
+              image_front_url: b.image_front_url || it.image_front_url || '',
+              price: it.price ?? it.price_at_purchase ?? b.expected_price ?? 0,
+              quantity: it.quantity || 1
+            };
+          })
+        : [];
+      return {
+        ...order.toObject(),
+        items
+      };
+    });
 
     res.json({
       success: true,
@@ -193,26 +205,27 @@ export const getAdminDeliveries = async (req, res) => {
     const deliveries = await Order.find()
       .populate('buyer_id', 'firstName lastName email phone')
       .populate('delivery_address_id')
+      .populate('items.book_id')
       .sort({ createdAt: -1 });
 
-    const deliveryList = await Promise.all(
-      deliveries.map(async (order) => {
-        const items = await OrderItem.find({ order_id: order._id }).populate('book_id');
-        return {
-          _id: order._id,
-          order_number: order.order_number,
-          buyer: order.buyer_id,
-          address: order.delivery_address_id,
-          order_status: order.order_status,
-          delivery_agent_name: order.delivery_agent_name || 'Delivery Partner',
-          delivery_agent_phone: order.delivery_agent_phone || 'Support Helpdesk',
-          delivery_eta: order.delivery_eta,
-          itemsCount: items.length,
-          total_amount: order.total_amount,
-          createdAt: order.createdAt
-        };
-      })
-    );
+    const deliveryList = deliveries.map((order) => {
+      const items = (order.items && order.items.length > 0) ? order.items : [];
+      return {
+        _id: order._id,
+        order_number: order.order_number,
+        buyer: order.buyer_id,
+        address: order.delivery_address_id,
+        order_status: order.order_status,
+        delivery_agent_name: order.delivery_agent_name || 'Delivery Partner',
+        delivery_agent_phone: order.delivery_agent_phone || 'Support Helpdesk',
+        delivery_eta: order.delivery_eta,
+        itemsCount: items.length,
+        items,
+        collection_issue: order.collection_issue || null,
+        total_amount: order.total_amount,
+        createdAt: order.createdAt
+      };
+    });
 
     res.json({
       success: true,
@@ -235,15 +248,13 @@ export const getAdminReturns = async (req, res) => {
       .populate('delivery_address_id')
       .sort({ updatedAt: -1 });
 
-    const returnList = await Promise.all(
-      returns.map(async (order) => {
-        const items = await OrderItem.find({ order_id: order._id }).populate('book_id');
-        return {
-          ...order.toObject(),
-          items
-        };
-      })
-    );
+    const returnList = returns.map((order) => {
+      const items = (order.items && order.items.length > 0) ? order.items : [];
+      return {
+        ...order.toObject(),
+        items
+      };
+    });
 
     res.json({
       success: true,

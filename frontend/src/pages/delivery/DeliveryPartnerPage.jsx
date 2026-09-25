@@ -35,6 +35,44 @@ export default function DeliveryPartnerPage() {
   const [otpInput, setOtpInput] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
 
+  // Issue Reporting Modal State
+  const [selectedTaskForIssue, setSelectedTaskForIssue] = useState(null);
+  const [issueType, setIssueType] = useState('SELLER_SOLD_OUTSIDE');
+  const [issueReason, setIssueReason] = useState('');
+  const [isReportingIssue, setIsReportingIssue] = useState(false);
+
+  // Handle reporting pickup/delivery issue (e.g. seller sold book outside)
+  const handleReportIssue = async (e) => {
+    e.preventDefault();
+    if (!issueReason.trim()) {
+      showToast('Please enter a clear explanation of the issue', 'orange');
+      return;
+    }
+    setIsReportingIssue(true);
+    try {
+      const res = await fetch(`http://localhost:5000/api/delivery/tasks/${selectedTaskForIssue._id}/report-issue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          issue_type: issueType,
+          issue_reason: issueReason.trim(),
+          driver_name: metrics.agentName || 'Delivery Fleet Partner'
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to report issue');
+
+      showToast('Issue reported! Buyer and Admin have been notified.', 'teal');
+      setSelectedTaskForIssue(null);
+      setIssueReason('');
+      await loadDeliveryData();
+    } catch (err) {
+      showToast(err.message || 'Failed to submit issue', 'orange');
+    } finally {
+      setIsReportingIssue(false);
+    }
+  };
+
   // Load Real Delivery Data from Backend API
   const loadDeliveryData = async () => {
     try {
@@ -471,36 +509,70 @@ export default function DeliveryPartnerPage() {
                         </div>
                       </div>
 
-                      {/* Action Buttons */}
-                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60">
-                        <button
-                          onClick={() => handleOpenMaps(task.address)}
-                          className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition cursor-pointer flex items-center justify-center gap-1.5"
-                        >
-                          <Navigation className="w-3.5 h-3.5 text-blue-600" />
-                          <span>Navigate</span>
-                        </button>
+                      {/* Collection Issue Warning Banner */}
+                      {task.collection_issue?.has_issue && (
+                        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1 text-xs">
+                          <span className="font-extrabold text-rose-800 flex items-center gap-1.5">
+                            <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                            Issue Reported: {task.collection_issue.issue_type?.replace(/_/g, ' ')}
+                          </span>
+                          <p className="text-rose-700 text-[11px] leading-snug">
+                            "{task.collection_issue.issue_reason}"
+                          </p>
+                          {task.collection_issue.penalty_charged_to_seller > 0 && (
+                            <span className="text-[10px] font-black text-rose-950 bg-rose-200/80 px-2 py-0.5 rounded inline-block">
+                              15% Penalty Charged to Seller: ₹{task.collection_issue.penalty_charged_to_seller}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
-                        {task.order_status === 'PLACED' || task.order_status === 'CONFIRMED' ? (
+                      {/* Action Buttons */}
+                      <div className="space-y-2 pt-2 border-t border-slate-200/60">
+                        <div className="grid grid-cols-2 gap-2">
                           <button
-                            onClick={() => handleStartDelivery(task)}
-                            className="py-2 px-3 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                            onClick={() => handleOpenMaps(task.address)}
+                            className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition cursor-pointer flex items-center justify-center gap-1.5"
                           >
-                            <Truck className="w-3.5 h-3.5" />
-                            <span>Out for Delivery</span>
+                            <Navigation className="w-3.5 h-3.5 text-blue-600" />
+                            <span>Navigate</span>
                           </button>
-                        ) : (
-                          <button
-                            onClick={() => {
-                              setSelectedTaskForDelivery(task);
-                              setOtpInput('');
-                            }}
-                            className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                            <span>Verify &amp; Deliver</span>
-                          </button>
-                        )}
+
+                          {task.order_status === 'PLACED' || task.order_status === 'CONFIRMED' ? (
+                            <button
+                              onClick={() => handleStartDelivery(task)}
+                              className="py-2 px-3 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                            >
+                              <Truck className="w-3.5 h-3.5" />
+                              <span>Out for Delivery</span>
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => {
+                                setSelectedTaskForDelivery(task);
+                                setOtpInput('');
+                              }}
+                              className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                              <span>Verify &amp; Deliver</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Report Pickup / Delivery Issue Button */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedTaskForIssue(task);
+                            setIssueType('SELLER_SOLD_OUTSIDE');
+                            setIssueReason('');
+                          }}
+                          className="w-full py-1.5 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200/80 transition cursor-pointer flex items-center justify-center gap-1.5"
+                        >
+                          <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                          <span>Report Pickup / Collection Issue</span>
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -690,6 +762,98 @@ export default function DeliveryPartnerPage() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= ISSUE REPORTING MODAL ================= */}
+      {selectedTaskForIssue && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-rose-700">
+                <AlertCircle className="w-5 h-5 text-rose-600" />
+                <h3 className="font-extrabold text-slate-900 text-sm">
+                  Report Pickup / Delivery Issue
+                </h3>
+              </div>
+              <button
+                onClick={() => setSelectedTaskForIssue(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleReportIssue} className="space-y-4 text-xs">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-bold text-slate-900">{selectedTaskForIssue.order_number}</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase">{selectedTaskForIssue.type}</span>
+                </div>
+                <div className="text-slate-600 text-[11px] truncate">
+                  Item(s): {selectedTaskForIssue.books?.join(', ')}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 block text-xs">
+                  Select Issue Type *
+                </label>
+                <select
+                  value={issueType}
+                  onChange={(e) => setIssueType(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:border-rose-500 focus:outline-none text-slate-900 font-semibold"
+                >
+                  <option value="SELLER_SOLD_OUTSIDE">Seller Sold Book Outside (Book Unavailable)</option>
+                  <option value="SELLER_UNAVAILABLE">Seller Unreachable / Door Locked</option>
+                  <option value="DAMAGED_CONDITION">Book Damaged / Condition Mismatch</option>
+                  <option value="CUSTOMER_UNAVAILABLE">Buyer Unreachable / Door Locked</option>
+                  <option value="OTHER">Other Issue</option>
+                </select>
+              </div>
+
+              {issueType === 'SELLER_SOLD_OUTSIDE' && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 space-y-1 text-[11px]">
+                  <strong>⚠️ Platform Policy Penalty:</strong>
+                  <p>
+                    Because the seller sold the book outside without deleting the listing, the <strong>15% platform commission will be debited</strong> from their reseller account. An automated notification with your explanation will be dispatched to the buyer and admin.
+                  </p>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 block text-xs">
+                  Issue Explanation / Remarks (Mandatory)*
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  placeholder="Explain why the pickup/delivery failed (e.g. Seller stated they already sold it to a classmate)..."
+                  value={issueReason}
+                  onChange={(e) => setIssueReason(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:border-rose-500 focus:outline-none text-slate-900 font-medium"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTaskForIssue(null)}
+                  className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isReportingIssue}
+                  className="py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <AlertCircle className="w-4 h-4" />
+                  <span>{isReportingIssue ? 'Submitting...' : 'Submit Issue'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

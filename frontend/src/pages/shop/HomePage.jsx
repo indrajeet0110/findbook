@@ -30,6 +30,7 @@ export default function HomePage() {
   const [categories, setCategories] = useState([]);
   const [isLoadingBooks, setIsLoadingBooks] = useState(true);
   const [activeSlide, setActiveSlide] = useState(0);
+  const [featuredImgError, setFeaturedImgError] = useState(false);
 
   // Hero carousel slides
   const heroSlides = [
@@ -119,7 +120,7 @@ export default function HomePage() {
           <div className="flex items-center gap-6">
             <span className="flex items-center gap-1.5 text-slate-300">
               <Truck className="w-3.5 h-3.5 text-[#F39800]" />
-              <strong>Free Delivery</strong> on orders over ₹499
+              <strong>Fast Doorstep Delivery</strong> &amp; Subsidized Shipping
             </span>
             <span className="flex items-center gap-1.5 text-slate-300">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
@@ -210,10 +211,11 @@ export default function HomePage() {
                   className="w-80 bg-white/10 backdrop-blur-md p-5 rounded-3xl border border-white/20 shadow-2xl space-y-4 hover:scale-105 transition transform cursor-pointer"
                 >
                   <div className="relative aspect-[3/4] w-full rounded-2xl overflow-hidden bg-slate-900 shadow-lg">
-                    {trendingBooks[0].image_front_url ? (
+                    {trendingBooks[0].image_front_url && !featuredImgError ? (
                       <img
                         src={trendingBooks[0].image_front_url}
                         alt={trendingBooks[0].title}
+                        onError={() => setFeaturedImgError(true)}
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -316,67 +318,7 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* 4. Section: Explore by Category - Strictly Real Backend API Data */}
-      <section className="py-12 px-4 bg-white border-y border-slate-200/90">
-        <div className="max-w-[1360px] mx-auto space-y-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-black uppercase tracking-wider text-[#105963]">Departments</span>
-              <h2 className="text-2xl font-black text-[#0B393E]">Explore by Academic Category</h2>
-            </div>
-            <button
-              onClick={() => navigate('/books')}
-              className="text-xs font-extrabold text-[#0B444C] hover:text-[#F39800] transition flex items-center gap-1 cursor-pointer"
-            >
-              All Categories <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          {categories.length > 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-              {categories
-                .filter(c => !c.parent_id || c.level === 1)
-                .slice(0, 6)
-                .map((cat) => {
-                  const catId = cat._id || cat.id;
-                  const bookCount = books.filter(b => {
-                    const bCatId = String(b.category_id?._id || b.category_id || '');
-                    if (bCatId === String(catId)) return true;
-                    const bParentId = String(b.category_id?.parent_id?._id || b.category_id?.parent_id || '');
-                    return bParentId === String(catId);
-                  }).length;
-                  return (
-                    <div
-                      key={catId}
-                      onClick={() => navigate('/books', { state: { category: cat.name } })}
-                      className="p-5 rounded-2xl border border-slate-200 bg-[#FAF9F6] hover:bg-white hover:border-[#0B444C] hover:shadow-lg transition-all duration-300 cursor-pointer space-y-3 group"
-                    >
-                      <div className="w-10 h-10 rounded-xl flex items-center justify-center border bg-teal-50 text-[#0B444C] border-teal-200/60 group-hover:scale-110 transition-transform">
-                        <BookOpen className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 block">
-                          {bookCount} {bookCount === 1 ? 'Book' : 'Books'}
-                        </span>
-                        <h3 className="font-extrabold text-sm text-slate-900 group-hover:text-[#F39800] transition line-clamp-1">
-                          {cat.name}
-                        </h3>
-                        {cat.description && (
-                          <p className="text-xs text-slate-500 line-clamp-1 pt-0.5">{cat.description}</p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-          ) : (
-            <div className="py-8 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-              No categories created yet in database.
-            </div>
-          )}
-        </div>
-      </section>
-
+  
       {/* 5. Section: Pre-Owned Student Resell Deals - Real Database Records */}
       {resellBooks.length > 0 && (
         <section className="py-12 px-4 max-w-[1360px] mx-auto w-full space-y-6">

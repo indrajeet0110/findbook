@@ -39,8 +39,8 @@ export default function Header({ searchPlaceholder = "Search books by title, aut
   const handleSearch = (e) => {
     e.preventDefault();
     if (searchVal.trim()) {
-      showToast(`Searching for "<strong>${searchVal}</strong>"`, 'teal');
-      navigate('/books');
+      showToast(`AI Searching for "<strong>${searchVal}</strong>"`, 'teal');
+      navigate(`/books?search=${encodeURIComponent(searchVal.trim())}`);
       setShowMobileSearch(false);
     }
   };

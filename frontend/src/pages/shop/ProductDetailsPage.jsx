@@ -23,6 +23,7 @@ export default function ProductDetailsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('description');
   const [selectedImage, setSelectedImage] = useState(null);
+  const [selectedImageError, setSelectedImageError] = useState(false);
   const [isWishlisted, setIsWishlisted] = useState(false);
   const [pincode, setPincode] = useState('');
   const [pincodeChecked, setPincodeChecked] = useState(false);
@@ -54,6 +55,7 @@ export default function ProductDetailsPage() {
         setBook(currentBook);
         if (currentBook?.image_front_url) {
           setSelectedImage(currentBook.image_front_url);
+          setSelectedImageError(false);
         }
 
         const allList = Array.isArray(allBooksData) ? allBooksData : (allBooksData?.data || []);
@@ -176,10 +178,11 @@ export default function ProductDetailsPage() {
             {/* Main Image Display Box */}
             <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-4 relative overflow-hidden group">
               <div className="relative aspect-[3/4] w-full rounded-2xl overflow-hidden bg-slate-100 flex items-center justify-center">
-                {selectedImage ? (
+                {selectedImage && !selectedImageError ? (
                   <img
                     src={selectedImage}
                     alt={book?.title}
+                    onError={() => setSelectedImageError(true)}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />
                 ) : (
@@ -226,18 +229,26 @@ export default function ProductDetailsPage() {
               </div>
 
               {/* Thumbnail Selector Strip */}
-              {imagesList.length > 1 && (
+              {imagesList.filter(img => Boolean(img.url)).length > 1 && (
                 <div className="flex items-center gap-2 pt-3 justify-center">
-                  {imagesList.map((img) => (
+                  {imagesList.filter(img => Boolean(img.url)).map((img) => (
                     <button
                       key={img.id}
-                      onClick={() => setSelectedImage(img.url)}
+                      onClick={() => {
+                        setSelectedImage(img.url);
+                        setSelectedImageError(false);
+                      }}
                       className={`w-14 h-16 rounded-xl overflow-hidden border-2 transition cursor-pointer p-0.5 ${
                         selectedImage === img.url ? 'border-[#0B444C] shadow-xs' : 'border-slate-200 opacity-70 hover:opacity-100'
                       }`}
                       title={img.label}
                     >
-                      <img src={img.url} alt={img.label} className="w-full h-full object-cover rounded-lg" />
+                      <img
+                        src={img.url}
+                        alt={img.label}
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        className="w-full h-full object-cover rounded-lg"
+                      />
                     </button>
                   ))}
                 </div>
@@ -340,6 +351,29 @@ export default function ProductDetailsPage() {
                 </p>
               </div>
             </div>
+
+            {/* Return Policy Notice based on book_type */}
+            {bookTag === 'resell' ? (
+              <div className="bg-amber-50/90 border border-amber-300/80 rounded-2xl p-4 flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-0.5 text-amber-950">
+                  <strong className="font-extrabold text-amber-900 block">No Return Policy (Resell Final Sale)</strong>
+                  <p className="text-amber-900/90 text-[11px] leading-relaxed">
+                    This is a student pre-owned textbook and has <strong>No Return Policy</strong>. Every resell book is checked upon pickup for full readability and intact pages. Only brand-new books qualify for 7-day returns.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-blue-50/90 border border-blue-200 rounded-2xl p-4 flex items-start gap-3">
+                <ShieldCheck className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-0.5 text-blue-950">
+                  <strong className="font-extrabold text-blue-900 block">7-Day Replacement / Return Guarantee</strong>
+                  <p className="text-blue-900/90 text-[11px] leading-relaxed">
+                    Brand new publisher copies are eligible for free doorstep return or replacement within 7 days of delivery.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Condition Check Breakdown */}
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
@@ -469,7 +503,7 @@ export default function ProductDetailsPage() {
                   <span className="font-bold text-slate-700 flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5 text-[#0B444C]" /> Check Delivery
                   </span>
-                  <span className="text-emerald-700 font-extrabold text-[11px]">Free Shipping</span>
+                  <span className="text-emerald-700 font-extrabold text-[11px]">Fast Doorstep Delivery</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <input
@@ -493,6 +527,25 @@ export default function ProductDetailsPage() {
                   </p>
                 )}
               </form>
+
+              {/* Return Policy Badge */}
+              <div className={`p-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 ${
+                bookTag === 'resell' 
+                  ? 'bg-amber-50 text-amber-900 border-amber-200' 
+                  : 'bg-emerald-50 text-emerald-900 border-emerald-200'
+              }`}>
+                {bookTag === 'resell' ? (
+                  <>
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>No Return Policy (Resell Final Sale)</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>7-Day Return / Replacement Guarantee</span>
+                  </>
+                )}
+              </div>
 
               {/* Action Buttons */}
               <div className="space-y-2.5 pt-2">

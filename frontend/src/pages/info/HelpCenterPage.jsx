@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import { 
@@ -75,7 +75,7 @@ export default function HelpCenterPage() {
       id: 6,
       category: 'shipping',
       question: 'What are the delivery charges?',
-      answer: 'Delivery is 100% FREE on orders of ₹499 and above! For smaller orders, a nominal standard delivery fee of ₹40 is applied across India.'
+      answer: 'Delivery fees are distance-based starting from ₹35 for local deliveries. For orders of ₹499 and above, FINDBOOKS provides automatic shipping subsidies (up to ₹40 discount on delivery) so you always enjoy subsidized, affordable doorstep delivery!'
     },
     {
       id: 7,

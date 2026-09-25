@@ -9,12 +9,18 @@ import {
   getBookFilterMappings,
   getBookFilterMappingById,
   createBookFilterMapping,
-  deleteBookFilterMapping
+  deleteBookFilterMapping,
+  predictAiBookValuation,
+  aiSmartSearch
 } from '../controllers/bookController.js';
 import { protect } from '../middleware/auth.js';
 import { cacheResponse, invalidateCache } from '../utils/cache.js';
 
 const router = express.Router();
+
+// AI Features Endpoints
+router.post('/ai-valuation', predictAiBookValuation);
+router.get('/ai-search', aiSmartSearch);
 
 // Public routes with in-memory caching
 router.get('/', cacheResponse(180, 'books'), getBooks);

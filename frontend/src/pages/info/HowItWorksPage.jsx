@@ -98,7 +98,7 @@ export default function HowItWorksPage() {
     },
     {
       q: "Is there any shipping cost for buyers or sellers?",
-      a: "Pickup is 100% free for sellers. Buyers enjoy free standard delivery on orders above ₹499 and flat ₹40 delivery on smaller orders."
+      a: "Pickup is 100% free for sellers. For buyers, delivery is distance-based (starting from ₹35 for local deliveries) with generous shipping subsidies applied on orders above ₹499 to keep delivery affordable."
     },
     {
       q: "Can I return a book if pages are missing?",

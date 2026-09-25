@@ -42,18 +42,6 @@ const categorySchema = new mongoose.Schema({
     type: Boolean,
     default: true,
     index: true
-  },
-
-  // 4. Visual assets for Homepage Tiles & Icons
-  icon: {
-    type: String,
-    trim: true,
-    default: 'BookOpen'
-  },
-  image_url: {
-    type: String,
-    trim: true,
-    default: ''
   }
 }, {
   timestamps: true

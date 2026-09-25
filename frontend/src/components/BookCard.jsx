@@ -8,6 +8,7 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
   const { addToCart, showToast } = useApp();
   const [isWishlisted, setIsWishlisted] = useState(false);
   const [isAdded, setIsAdded] = useState(false);
+  const [imgError, setImgError] = useState(false);
 
   if (!book) return null;
 
@@ -55,10 +56,11 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
       >
         {/* Book Cover */}
         <div className="relative w-32 sm:w-36 h-48 rounded-xl overflow-hidden shrink-0 shadow-md bg-slate-100 flex items-center justify-center">
-          {coverImage ? (
+          {coverImage && !imgError ? (
             <img
               src={coverImage}
               alt={title}
+              onError={() => setImgError(true)}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               loading="lazy"
             />
@@ -166,10 +168,11 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
     >
       {/* Book Cover Frame */}
       <div className="relative aspect-[3/4] w-full bg-slate-100 overflow-hidden border-b border-slate-100 flex items-center justify-center">
-        {coverImage ? (
+        {coverImage && !imgError ? (
           <img
             src={coverImage}
             alt={title}
+            onError={() => setImgError(true)}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             loading="lazy"
           />

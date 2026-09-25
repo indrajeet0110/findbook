@@ -6,7 +6,31 @@ const addressSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
-  pincode: {
+  tag: {
+    type: String,
+    enum: ['home', 'work', 'college', 'other'],
+    default: 'home'
+  },
+  type: {
+    type: String,
+    enum: ['HOME', 'WORK', 'COLLEGE', 'OTHER'],
+    default: 'HOME'
+  },
+  address: {
+    type: String,
+    required: true,
+    trim: true
+  },
+  address_line: {
+    type: String,
+    trim: true
+  },
+  area: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  city: {
     type: String,
     required: true,
     trim: true
@@ -16,20 +40,21 @@ const addressSchema = new mongoose.Schema({
     required: true,
     trim: true
   },
-  city: {
+  pincode: {
     type: String,
     required: true,
     trim: true
   },
-  address: {
+  formatted_address: {
     type: String,
-    required: true,
-    trim: true
+    trim: true,
+    default: ''
   },
-  type: {
-    type: String,
-    enum: ['HOME', 'WORK', 'OTHER'],
-    default: 'HOME'
+  latitude: {
+    type: Number
+  },
+  longitude: {
+    type: Number
   },
   is_default: {
     type: Boolean,
@@ -37,6 +62,22 @@ const addressSchema = new mongoose.Schema({
   }
 }, {
   timestamps: true
+});
+
+// Auto-sync address and address_line & build formatted_address if missing
+addressSchema.pre('save', function (next) {
+  if (this.address && !this.address_line) this.address_line = this.address;
+  if (this.address_line && !this.address) this.address = this.address_line;
+
+  if (this.tag && !this.type) this.type = this.tag.toUpperCase();
+  if (this.type && !this.tag) this.tag = this.type.toLowerCase();
+
+  if (!this.formatted_address && this.city && this.pincode) {
+    const areaPart = this.area ? `${this.area}, ` : '';
+    this.formatted_address = `${areaPart}${this.city} - ${this.pincode}`;
+  }
+
+  if (typeof next === 'function') next();
 });
 
 export default mongoose.model('Address', addressSchema);

@@ -1,6 +1,6 @@
 import Order from '../models/Order.js';
-import OrderItem from '../models/OrderItem.js';
 import Book from '../models/Book.js';
+import BookFilterMapping from '../models/BookFilterMapping.js';
 import Address from '../models/Address.js';
 import Notification from '../models/Notification.js';
 
@@ -26,10 +26,56 @@ export const createOrder = async (req, res) => {
     const deliveryEta = new Date();
     deliveryEta.setDate(deliveryEta.getDate() + 3);
 
+    // Process and snapshot each item directly into Order
+    const embeddedItems = [];
+    for (const item of items) {
+      const bId = item.book_id || item._id;
+      let dbBook = null;
+      if (bId && String(bId).match(/^[0-9a-fA-F]{24}$/)) {
+        dbBook = await Book.findById(bId);
+      }
+
+      const itemTitle = dbBook?.title || item.title || 'Academic Book';
+      const itemAuthor = dbBook?.author_or_publisher || dbBook?.author || item.author || '';
+      const itemPrice = Number(item.price ?? item.expected_price ?? dbBook?.expected_price ?? 0);
+      const itemType = (dbBook?.book_type || item.book_type || 'reseller').toLowerCase();
+      const itemCondition = dbBook?.condition || item.condition || 'Good';
+      const itemImage = dbBook?.image_front_url || item.image_front_url || item.image || '';
+      const sellerId = dbBook?.seller_id || item.seller_id || null;
+      const qty = Number(item.quantity || 1);
+
+      embeddedItems.push({
+        book_id: dbBook?._id || (String(bId).match(/^[0-9a-fA-F]{24}$/) ? bId : null),
+        price: itemPrice,
+        quantity: qty
+      });
+
+      // Handle stock and old book deletion
+      if (dbBook) {
+        if (itemType === 'reseller') {
+          // OLD / RESELL BOOK: Automatically deleted from database upon purchase!
+          await Book.findByIdAndDelete(dbBook._id);
+          try {
+            await BookFilterMapping.deleteMany({ book_id: dbBook._id });
+          } catch (delErr) {
+            console.warn('Filter mapping cleanup error:', delErr.message);
+          }
+        } else {
+          // NEW BOOK: Decrement stock added and managed by admin
+          dbBook.stock = Math.max(0, (dbBook.stock || 1) - qty);
+          if (dbBook.stock === 0) {
+            dbBook.status = 'INACTIVE';
+          }
+          await dbBook.save();
+        }
+      }
+    }
+
     const newOrder = new Order({
       order_number,
       buyer_id,
       delivery_address_id: delivery_address_id || null,
+      items: embeddedItems,
       total_amount: Number(total_amount) || 0,
       payment_method: payment_method || 'UPI',
       payment_status: payment_method === 'COD' ? 'PENDING' : 'PAID',
@@ -41,23 +87,12 @@ export const createOrder = async (req, res) => {
 
     const savedOrder = await newOrder.save();
 
-    // Create Order Items
-    const orderItemPromises = items.map(item => {
-      return new OrderItem({
-        order_id: savedOrder._id,
-        book_id: item.book_id || item._id,
-        price_at_purchase: Number(item.price || item.expected_price || 0)
-      }).save();
-    });
-
-    const savedItems = await Promise.all(orderItemPromises);
-
     // Create real notification for buyer
     try {
       await Notification.create({
         user_id: buyer_id,
         title: `Order Placed - ${order_number}`,
-        message: `Your order #${order_number} for ${items.length} item(s) has been placed successfully.`,
+        message: `Your order #${order_number} for ${embeddedItems.length} item(s) has been placed successfully.`,
         type: 'ORDER_UPDATE',
         is_read: false
       });
@@ -70,7 +105,7 @@ export const createOrder = async (req, res) => {
       message: 'Order placed successfully!',
       data: {
         order: savedOrder,
-        items: savedItems
+        items: savedOrder.items
       }
     });
   } catch (error) {
@@ -89,23 +124,40 @@ export const getMyOrders = async (req, res) => {
 
     const orders = await Order.find({ buyer_id: userId })
       .populate('delivery_address_id')
+      .populate('items.book_id')
       .sort({ createdAt: -1 });
 
-    // Fetch items for each order
-    const ordersWithItems = await Promise.all(
-      orders.map(async (order) => {
-        const items = await OrderItem.find({ order_id: order._id }).populate('book_id');
-        return {
-          ...order.toObject(),
-          items
-        };
-      })
-    );
+    const formattedOrders = orders.map((order) => {
+      const orderObj = order.toObject();
+      const items = (order.items && order.items.length > 0)
+        ? order.items.map(it => {
+            const b = it.book_id && typeof it.book_id === 'object' ? it.book_id : {};
+            return {
+              ...it,
+              book: b,
+              book_id: b._id || it.book_id,
+              title: b.title || it.title || 'Book',
+              author: b.author || b.author_or_publisher || it.author || '',
+              author_or_publisher: b.author_or_publisher || b.author || '',
+              image_front_url: b.image_front_url || it.image_front_url || '',
+              book_type: b.book_type || it.book_type || 'reseller',
+              condition: b.condition || it.condition || 'Good',
+              price: it.price ?? it.price_at_purchase ?? b.expected_price ?? 0,
+              price_at_purchase: it.price ?? it.price_at_purchase ?? b.expected_price ?? 0,
+              quantity: it.quantity || 1
+            };
+          })
+        : [];
+      return {
+        ...orderObj,
+        items
+      };
+    });
 
     res.json({
       success: true,
-      count: ordersWithItems.length,
-      data: ordersWithItems
+      count: formattedOrders.length,
+      data: formattedOrders
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -123,18 +175,40 @@ export const getOrderByNumber = async (req, res) => {
         { order_number: identifier.toUpperCase() },
         { _id: identifier.match(/^[0-9a-fA-F]{24}$/) ? identifier : null }
       ]
-    }).populate('delivery_address_id').populate('buyer_id', 'firstName lastName email phone');
+    })
+      .populate('delivery_address_id')
+      .populate('buyer_id', 'firstName lastName email phone')
+      .populate('items.book_id');
 
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
-    const items = await OrderItem.find({ order_id: order._id }).populate('book_id');
+    const orderObj = order.toObject();
+    const items = (order.items && order.items.length > 0)
+      ? order.items.map(it => {
+          const b = it.book_id && typeof it.book_id === 'object' ? it.book_id : {};
+          return {
+            ...it,
+            book: b,
+            book_id: b._id || it.book_id,
+            title: b.title || it.title || 'Book',
+            author: b.author || b.author_or_publisher || it.author || '',
+            author_or_publisher: b.author_or_publisher || b.author || '',
+            image_front_url: b.image_front_url || it.image_front_url || '',
+            book_type: b.book_type || it.book_type || 'reseller',
+            condition: b.condition || it.condition || 'Good',
+            price: it.price ?? it.price_at_purchase ?? b.expected_price ?? 0,
+            price_at_purchase: it.price ?? it.price_at_purchase ?? b.expected_price ?? 0,
+            quantity: it.quantity || 1
+          };
+        })
+      : [];
 
     res.json({
       success: true,
       data: {
-        ...order.toObject(),
+        ...orderObj,
         items
       }
     });

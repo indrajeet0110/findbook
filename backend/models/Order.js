@@ -16,6 +16,23 @@ const orderSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Address'
   },
+  items: [
+    {
+      book_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Book',
+        required: true
+      },
+      price: {
+        type: Number,
+        required: true
+      },
+      quantity: {
+        type: Number,
+        default: 1
+      }
+    }
+  ],
   total_amount: {
     type: Number,
     required: true
@@ -56,6 +73,18 @@ const orderSchema = new mongoose.Schema({
   delivery_agent_phone: {
     type: String,
     trim: true
+  },
+  collection_issue: {
+    has_issue: { type: Boolean, default: false },
+    issue_type: { 
+      type: String, 
+      enum: ['NONE', 'SELLER_SOLD_OUTSIDE', 'SELLER_UNAVAILABLE', 'DAMAGED_CONDITION', 'CUSTOMER_UNAVAILABLE', 'OTHER'], 
+      default: 'NONE' 
+    },
+    issue_reason: { type: String, default: '' },
+    reported_by_driver: { type: String, default: '' },
+    reported_at: { type: Date },
+    penalty_charged_to_seller: { type: Number, default: 0 }
   }
 }, {
   timestamps: true

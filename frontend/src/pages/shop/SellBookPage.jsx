@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import { useApp } from '../../context/AppContext';
-import { Check, UploadCloud, BookOpen, MapPin, Sparkles, Tag, ShieldCheck, Image as ImageIcon, Info, Trash2 } from 'lucide-react';
+import { Check, UploadCloud, BookOpen, MapPin, Sparkles, Tag, ShieldCheck, Image as ImageIcon, Info, Trash2, AlertCircle } from 'lucide-react';
 import { cachedFetch, clientCache } from '../../utils/cache';
 import { SellBookPageSkeleton } from '../../components/skeletons';
 
@@ -19,12 +19,13 @@ export default function SellBookPage() {
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [selectedFilterOptionIds, setSelectedFilterOptionIds] = useState([]);
 
-  // Core Book Details State
+  // Core Book Details State (includes condition for resell books)
   const [bookData, setBookData] = useState({
     title: '',
     author_or_publisher: '',
     original_price: '',
-    expected_price: ''
+    expected_price: '',
+    condition: 'Good'
   });
 
   const [images, setImages] = useState({
@@ -33,50 +34,174 @@ export default function SellBookPage() {
     price_page_image_url: ''
   });
   const [uploadingField, setUploadingField] = useState(null);
-
   const [bookErrors, setBookErrors] = useState({});
+
+  // AI Valuation & Condition Predictor State
+  const [isAiValuating, setIsAiValuating] = useState(false);
+  const [aiValuationResult, setAiValuationResult] = useState(null);
+
+  // Client-side image compressor: converts heavy camera images (5-15MB) into lightweight ~150KB JPEGs
+  const compressImage = (file, maxWidth = 1200, maxHeight = 1200, quality = 0.82) => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Failed to load image into memory'));
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > maxWidth || height > maxHeight) {
+            if (width > height) {
+              height = Math.round((height * maxWidth) / width);
+              width = maxWidth;
+            } else {
+              width = Math.round((width * maxHeight) / height);
+              height = maxHeight;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
 
   const handleFileUpload = async (e, fieldName) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const base64Data = reader.result;
-      setUploadingField(fieldName);
-      try {
-        const res = await fetch('http://localhost:5000/api/upload/image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ image: base64Data, folder: 'findbooks/books' })
-        });
-        const data = await res.json();
-        if (data.success && data.data?.secure_url) {
-          setImages(prev => ({ ...prev, [fieldName]: data.data.secure_url }));
-          showToast('Image uploaded to Cloudinary successfully!', 'teal');
-        } else {
-          setImages(prev => ({ ...prev, [fieldName]: base64Data }));
-          showToast(data.message || 'Image attached locally', 'orange');
-        }
-      } catch (err) {
-        setImages(prev => ({ ...prev, [fieldName]: base64Data }));
-        showToast('Image attached locally', 'teal');
-      } finally {
-        setUploadingField(null);
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select a valid image file (JPG, PNG, WebP)', 'orange');
+      return;
+    }
+
+    setUploadingField(fieldName);
+    try {
+      // 1. Client-side canvas compression to avoid 413 Payload Too Large and MongoDB 16MB limit
+      const compressedBase64 = await compressImage(file);
+
+      // 2. Upload to Cloudinary API
+      const res = await fetch('http://localhost:5000/api/upload/image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: compressedBase64, folder: 'findbooks/books' })
+      });
+      const data = await res.json();
+      if (data.success && data.data?.secure_url) {
+        setImages(prev => ({ ...prev, [fieldName]: data.data.secure_url }));
+        showToast('Image uploaded to Cloudinary successfully!', 'teal');
+      } else {
+        setImages(prev => ({ ...prev, [fieldName]: compressedBase64 }));
+        showToast('Image attached locally (compressed)', 'teal');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      showToast('Error processing image. Please try again.', 'orange');
+    } finally {
+      setUploadingField(null);
+    }
   };
 
-  // Address Details State (Empty inputs - no dummy data)
+  // AI Book Valuation Handler
+  const handleAiValuation = async () => {
+    if (!bookData.title.trim()) {
+      showToast('Please enter the Book Title first for AI condition prediction', 'orange');
+      return;
+    }
+    setIsAiValuating(true);
+    try {
+      const res = await fetch('http://localhost:5000/api/books/ai-valuation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: bookData.title,
+          author_or_publisher: bookData.author_or_publisher,
+          original_price: bookData.original_price || 500,
+          images
+        })
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setAiValuationResult(data.data);
+        setBookData(prev => ({
+          ...prev,
+          condition: data.data.predicted_condition,
+          expected_price: data.data.suggested_price
+        }));
+        showToast(`✨ AI evaluated condition as "${data.data.predicted_condition}" at ₹${data.data.suggested_price}`, 'teal');
+      }
+    } catch (err) {
+      showToast('AI Valuation temporarily unavailable', 'orange');
+    } finally {
+      setIsAiValuating(false);
+    }
+  };
+
+  // Pickup Address Details State (Supports tag and GPS reverse geocoded formatted_address: "area, city - pincode")
   const [pickupAddress, setPickupAddress] = useState({
+    tag: 'home',
     pincode: '',
     state: '',
     city: '',
+    area: '',
     addressLine1: '',
     addressLine2: '',
+    formatted_address: '',
+    latitude: null,
+    longitude: null
   });
+  const [isDetectingGps, setIsDetectingGps] = useState(false);
   const [addressErrors, setAddressErrors] = useState({});
+
+  // TomTom GPS Live Geocoding Handler
+  const handleDetectGps = () => {
+    if (!navigator.geolocation) {
+      showToast('Geolocation is not supported by your browser', 'orange');
+      return;
+    }
+    setIsDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        try {
+          const res = await fetch('http://localhost:5000/api/hub/geocode/reverse', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ latitude, longitude })
+          });
+          const json = await res.json();
+          if (json.success && json.data) {
+            setPickupAddress(prev => ({
+              ...prev,
+              latitude,
+              longitude,
+              area: json.data.area || '',
+              city: json.data.city || '',
+              state: json.data.state || '',
+              pincode: json.data.pincode || '',
+              formatted_address: json.data.formatted_address || '',
+              addressLine1: prev.addressLine1 || json.data.area
+            }));
+            showToast(`📍 Location detected: ${json.data.formatted_address}`, 'teal');
+          }
+        } catch (e) {
+          showToast('Failed to reverse geocode live location', 'orange');
+        } finally {
+          setIsDetectingGps(false);
+        }
+      },
+      () => {
+        setIsDetectingGps(false);
+        showToast('Location permission denied or unavailable', 'orange');
+      },
+      { timeout: 10000 }
+    );
+  };
 
   // Load real Category Tree from MongoDB API with instant in-memory cache
   useEffect(() => {
@@ -169,6 +294,7 @@ export default function SellBookPage() {
         category_id: selectedCategoryId,
         original_price: parseFloat(bookData.original_price),
         expected_price: parseFloat(bookData.expected_price),
+        condition: bookData.condition || 'Good',
         image_front_url: images.image_front_url || '',
         image_back_url: images.image_back_url || '',
         price_page_image_url: images.price_page_image_url || '',
@@ -390,6 +516,85 @@ export default function SellBookPage() {
                     </div>
                   )}
 
+                  {/* Resell Book Condition Selector & AI Predictor Button */}
+                  <div className="space-y-2 bg-slate-50/80 border border-slate-200/90 rounded-2xl p-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <Tag className="w-3.5 h-3.5 text-[#0B444C]" />
+                          Book Condition (Reseller) *
+                        </label>
+                        <p className="text-[11px] text-slate-500">Accurate condition ensures fast sales and high student buyer trust.</p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleAiValuation}
+                        disabled={isAiValuating}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B444C] bg-white border border-[#0B444C]/30 hover:bg-[#0B444C]/5 px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-teal-600 animate-pulse" />
+                        {isAiValuating ? 'AI Analyzing Book...' : '✨ AI Predict Condition & Price'}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                      {[
+                        { val: 'Brand New', desc: 'Unread, crisp pages' },
+                        { val: 'Like New', desc: 'Minimal/no markings' },
+                        { val: 'Good', desc: 'Clean, slight notations' },
+                        { val: 'Fair', desc: 'Readable, highlighted' }
+                      ].map(item => (
+                        <button
+                          key={item.val}
+                          type="button"
+                          onClick={() => setBookData(prev => ({ ...prev, condition: item.val }))}
+                          className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                            bookData.condition === item.val
+                              ? 'border-[#0B444C] bg-white shadow-xs text-[#0B444C] ring-2 ring-[#0B444C]/20'
+                              : 'border-slate-200 hover:border-slate-300 text-slate-700 bg-white/60'
+                          }`}
+                        >
+                          <span className="text-xs font-black block">{item.val}</span>
+                          <span className="text-[10px] text-slate-500 block leading-tight pt-0.5">{item.desc}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* AI Valuation Result Card */}
+                    {aiValuationResult && (
+                      <div className="mt-3 bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200/90 rounded-xl p-3.5 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black text-teal-950 flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+                            AI Inspection Score: {aiValuationResult.condition_score}/100
+                          </span>
+                          <span className="text-[11px] font-extrabold bg-teal-200/80 text-teal-900 px-2.5 py-0.5 rounded-full">
+                            Predicted: {aiValuationResult.predicted_condition}
+                          </span>
+                        </div>
+
+                        <div className="text-[11px] text-teal-900/90 space-y-1">
+                          {aiValuationResult.analysis_insights?.map((insight, idx) => (
+                            <div key={idx} className="flex items-center gap-1.5">
+                              <span className="text-teal-600 font-bold">•</span>
+                              <span>{insight}</span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between pt-1.5 border-t border-teal-200/60 text-[11px]">
+                          <span className="text-teal-900">
+                            Recommended Range: <strong>₹{aiValuationResult.suggested_price_min} - ₹{aiValuationResult.suggested_price_max}</strong>
+                          </span>
+                          <span className="text-emerald-800 font-black">
+                            Est. Net Payout: ₹{aiValuationResult.estimated_seller_earnings}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Prices */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Original Price */}
@@ -419,6 +624,48 @@ export default function SellBookPage() {
                     </div>
                   </div>
 
+                  {/* Reseller Estimated Earning Breakdown (15% Platform Fee Transparency) */}
+                  {Number(bookData.expected_price) > 0 && (() => {
+                    const price = Number(bookData.expected_price);
+                    const feeRate = 0.15;
+                    const platformFee = Math.round(price * feeRate);
+                    const netEarning = price - platformFee;
+                    const origPrice = Number(bookData.original_price);
+                    const discountPercent = origPrice > price ? Math.round(((origPrice - price) / origPrice) * 100) : 0;
+
+                    return (
+                      <div className="bg-emerald-50/80 border border-emerald-200/90 rounded-xl p-3.5 space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-200/60 pb-2">
+                          <div className="space-y-0.5">
+                            <span className="text-xs font-extrabold text-emerald-950 flex items-center gap-1.5">
+                              💰 Your Estimated Payout:
+                            </span>
+                            <span className="text-[11px] text-emerald-800">
+                              Direct transfer to your UPI upon delivery
+                            </span>
+                          </div>
+                          <div className="flex items-baseline gap-1">
+                            <span className="text-2xl font-black text-emerald-700">₹{netEarning}</span>
+                            <span className="text-[11px] font-bold text-emerald-600">Net Earning</span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between text-[11px] text-emerald-900/80 pt-0.5 gap-2">
+                          <span>Listing Price: <strong>₹{price}</strong></span>
+                          <span>•</span>
+                          <span>Platform Fee (15%): <strong className="text-amber-700">−₹{platformFee}</strong></span>
+                          <span>•</span>
+                          <span>You Receive (85%): <strong className="text-emerald-700">₹{netEarning}</strong></span>
+                          {discountPercent > 0 && (
+                            <span className="ml-auto bg-emerald-200/60 text-emerald-900 font-extrabold px-2 py-0.5 rounded text-[10px]">
+                              {discountPercent}% OFF MRP (Fast Sell)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                 </div>
               </div>
 
@@ -446,7 +693,12 @@ export default function SellBookPage() {
                       <span className="text-xs text-[#0B444C] font-bold animate-pulse">Uploading to Cloudinary...</span>
                     ) : images.image_front_url ? (
                       <div className="space-y-1.5 flex flex-col items-center">
-                        <img src={images.image_front_url} alt="Front Cover" className="h-16 w-12 object-cover rounded shadow-xs" />
+                        <img
+                          src={images.image_front_url}
+                          alt="Front Cover"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          className="h-16 w-12 object-cover rounded shadow-xs"
+                        />
                         <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Front Attached (Click to change)</span>
                       </div>
                     ) : (
@@ -471,7 +723,12 @@ export default function SellBookPage() {
                       <span className="text-xs text-[#0B444C] font-bold animate-pulse">Uploading to Cloudinary...</span>
                     ) : images.image_back_url ? (
                       <div className="space-y-1.5 flex flex-col items-center">
-                        <img src={images.image_back_url} alt="Back Cover" className="h-16 w-12 object-cover rounded shadow-xs" />
+                        <img
+                          src={images.image_back_url}
+                          alt="Back Cover"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          className="h-16 w-12 object-cover rounded shadow-xs"
+                        />
                         <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Back Attached (Click to change)</span>
                       </div>
                     ) : (
@@ -496,7 +753,12 @@ export default function SellBookPage() {
                       <span className="text-xs text-[#F39800] font-bold animate-pulse">Uploading to Cloudinary...</span>
                     ) : images.price_page_image_url ? (
                       <div className="space-y-1.5 flex flex-col items-center">
-                        <img src={images.price_page_image_url} alt="MRP Page" className="h-16 w-12 object-cover rounded shadow-xs" />
+                        <img
+                          src={images.price_page_image_url}
+                          alt="MRP Page"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          className="h-16 w-12 object-cover rounded shadow-xs"
+                        />
                         <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ MRP Page Attached (Click to change)</span>
                       </div>
                     ) : (
@@ -518,17 +780,62 @@ export default function SellBookPage() {
 
           {step === 2 && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-3">
                 <div className="flex items-center gap-2 text-[#0B393E] font-extrabold text-lg">
                   <MapPin className="w-5 h-5 text-[#0B444C]" />
                   <h2>Pickup Address</h2>
                 </div>
-                <span className="text-xs text-slate-500">Where our agent collects the book</span>
+                <button
+                  type="button"
+                  onClick={handleDetectGps}
+                  disabled={isDetectingGps}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold bg-teal-50 text-[#0B444C] border border-teal-200/90 hover:bg-teal-100 px-3.5 py-1.5 rounded-xl transition cursor-pointer disabled:opacity-50 self-start sm:self-auto shadow-xs"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-teal-600 animate-bounce" />
+                  {isDetectingGps ? 'Detecting GPS with TomTom...' : '📍 Use Current Location (GPS)'}
+                </button>
+              </div>
+
+              {/* GPS Detected Address Banner */}
+              {pickupAddress.formatted_address && (
+                <div className="bg-teal-50/90 border border-teal-200 rounded-xl p-3 flex items-center justify-between text-xs text-[#0B444C]">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-teal-500 animate-ping"></span>
+                    <span>GPS Formatted: <strong>{pickupAddress.formatted_address}</strong></span>
+                  </div>
+                  <span className="text-[10px] font-bold bg-teal-200/70 text-teal-900 px-2 py-0.5 rounded">TomTom Verified</span>
+                </div>
+              )}
+
+              {/* Address Tag Selector */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">Save Address As (Tag) *</label>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { id: 'home', label: '🏡 Home' },
+                    { id: 'college', label: '🎓 College / Hostel' },
+                    { id: 'work', label: '💼 Work' },
+                    { id: 'other', label: '📍 Other' }
+                  ].map(t => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setPickupAddress(prev => ({ ...prev, tag: t.id }))}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        pickupAddress.tag === t.id
+                          ? 'border-[#0B444C] bg-[#0B444C] text-white shadow-xs'
+                          : 'border-slate-200 text-slate-600 hover:border-slate-300 bg-slate-50'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="space-y-4">
-                {/* Pincode, State, City */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* Pincode, State, City, Area */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">Pincode *</label>
                     <input
@@ -541,15 +848,14 @@ export default function SellBookPage() {
                     {addressErrors.pincode && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.pincode}</p>}
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700">State *</label>
+                    <label className="text-xs font-bold text-slate-700">Area *</label>
                     <input
                       type="text"
-                      value={pickupAddress.state}
-                      onChange={(e) => setPickupAddress({ ...pickupAddress, state: e.target.value })}
-                      className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.state ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C]'}`}
-                      placeholder="State"
+                      value={pickupAddress.area}
+                      onChange={(e) => setPickupAddress({ ...pickupAddress, area: e.target.value })}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C]"
+                      placeholder="e.g. Navrangpura"
                     />
-                    {addressErrors.state && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.state}</p>}
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">City *</label>
@@ -561,6 +867,17 @@ export default function SellBookPage() {
                       placeholder="City"
                     />
                     {addressErrors.city && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.city}</p>}
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">State *</label>
+                    <input
+                      type="text"
+                      value={pickupAddress.state}
+                      onChange={(e) => setPickupAddress({ ...pickupAddress, state: e.target.value })}
+                      className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.state ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C]'}`}
+                      placeholder="State"
+                    />
+                    {addressErrors.state && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.state}</p>}
                   </div>
                 </div>
 
@@ -639,6 +956,20 @@ export default function SellBookPage() {
                     </span>
                   ))}
               </div>
+            </div>
+
+            {/* Mandatory Reseller Policy Notice */}
+            <div className="bg-amber-50/90 border border-amber-300 rounded-xl p-3.5 space-y-1.5 text-xs text-amber-950">
+              <div className="flex items-center gap-1.5 font-black text-amber-900">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Mandatory Reseller Policy</span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-amber-900/90">
+                While this book is listed on <strong>FINDBOOKS</strong>, you must <strong>NOT sell it in the offline market without deleting the listing first</strong>.
+              </p>
+              <p className="text-[11px] leading-relaxed text-amber-900/90 pt-1 border-t border-amber-200">
+                ⚠️ If our delivery partner arrives for pickup and the book is unavailable because you sold it outside, <strong>the 15% platform commission will still be charged to your seller account</strong>, and an automated cancellation notification with this valid reason will be dispatched to the buyer.
+              </p>
             </div>
 
             <div className="pt-2">

@@ -1,22 +1,3 @@
-import mongoose from 'mongoose';
-
-const orderItemSchema = new mongoose.Schema({
-  order_id: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Order',
-    required: true
-  },
-  book_id: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Book',
-    required: true
-  },
-  price_at_purchase: {
-    type: Number,
-    required: true
-  }
-}, {
-  timestamps: true
-});
-
-export default mongoose.model('OrderItem', orderItemSchema);
+// OrderItem schema has been deprecated and merged directly into the Order model (Order.items).
+// All order item data, snapshots, and prices are now stored in Order.js.
+export default null;

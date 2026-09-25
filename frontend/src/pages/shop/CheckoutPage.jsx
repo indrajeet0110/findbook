@@ -10,6 +10,14 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { CheckoutPageSkeleton } from '../../components/skeletons';
 
+// Distance-Based Delivery Matrix & Subsidies
+const DELIVERY_ZONES = [
+  { id: 'zone_local', name: 'Local / Campus', range: '0 – 5 km', baseFee: 35, subsidy: 35, eta: '1-2 Days' },
+  { id: 'zone_city', name: 'City Mid-Range', range: '5 – 12 km', baseFee: 50, subsidy: 30, eta: '2-3 Days' },
+  { id: 'zone_outer', name: 'Outer City / Suburbs', range: '12 – 25 km', baseFee: 85, subsidy: 40, eta: '2-4 Days' },
+  { id: 'zone_intercity', name: 'National / Courier', range: '> 25 km', baseFee: 70, subsidy: 35, eta: '3-5 Days' },
+];
+
 export default function CheckoutPage() {
   const {
     cart,
@@ -26,6 +34,7 @@ export default function CheckoutPage() {
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [selectedZone, setSelectedZone] = useState('zone_city');
 
   // Blank Card Details State (No Dummy Data)
   const [cardDetails, setCardDetails] = useState({
@@ -41,11 +50,82 @@ export default function CheckoutPage() {
     pincode: '',
     state: '',
     city: '',
+    area: '',
     addressLine1: '',
     addressLine2: '',
+    formatted_address: '',
+    latitude: null,
+    longitude: null,
+    tag: 'home',
     type: 'home'
   });
   const [addressErrors, setAddressErrors] = useState({});
+  const [isDetectingGps, setIsDetectingGps] = useState(false);
+  const [calculatedDistanceKm, setCalculatedDistanceKm] = useState(null);
+
+  // TomTom GPS Live Geocoding & Distance Calculation from Central Shop Hub
+  const handleDetectGps = () => {
+    if (!navigator.geolocation) {
+      showToast('Geolocation is not supported by your browser', 'orange');
+      return;
+    }
+    setIsDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        try {
+          // 1. Reverse Geocode via TomTom API
+          const geoRes = await fetch('http://localhost:5000/api/hub/geocode/reverse', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ latitude, longitude })
+          });
+          const geoData = await geoRes.json();
+
+          if (geoData.success && geoData.data) {
+            const resolved = geoData.data;
+            setAddressFormData(prev => ({
+              ...prev,
+              latitude,
+              longitude,
+              area: resolved.area || '',
+              city: resolved.city || '',
+              state: resolved.state || '',
+              pincode: resolved.pincode || '',
+              formatted_address: resolved.formatted_address || '',
+              addressLine1: prev.addressLine1 || resolved.area
+            }));
+
+            // 2. Calculate Distance from Central Shop Hub
+            const distRes = await fetch('http://localhost:5000/api/hub/calculate-distance', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ dest_lat: latitude, dest_lon: longitude, dest_pincode: resolved.pincode })
+            });
+            const distData = await distRes.json();
+            if (distData.success && distData.data) {
+              setCalculatedDistanceKm(distData.data.distance_km);
+              if (distData.data.recommended_zone) {
+                setSelectedZone(distData.data.recommended_zone);
+              }
+              showToast(`📍 Location: ${resolved.formatted_address} (${distData.data.distance_km} km from Shop Hub)`, 'teal');
+            } else {
+              showToast(`📍 Location: ${resolved.formatted_address}`, 'teal');
+            }
+          }
+        } catch (e) {
+          showToast('Failed to reverse geocode live location', 'orange');
+        } finally {
+          setIsDetectingGps(false);
+        }
+      },
+      () => {
+        setIsDetectingGps(false);
+        showToast('Location permission denied or unavailable', 'orange');
+      },
+      { timeout: 10000 }
+    );
+  };
 
   const [upiId, setUpiId] = useState(user ? `${user.firstName?.toLowerCase() || 'user'}@upi` : '');
   const [isUpiVerified, setIsUpiVerified] = useState(false);
@@ -86,12 +166,16 @@ export default function CheckoutPage() {
     }
   }, [user, accessToken]);
 
-  // Dynamic Price Calculations based purely on live cart items
+  // Dynamic Price Calculations based on live cart items & distance matrix
   const subtotal = cart.reduce((sum, item) => sum + ((Number(item.price) || 0) * (item.qty || 1)), 0);
   const origTotal = cart.reduce((sum, item) => sum + ((Number(item.origPrice || item.price) || 0) * (item.qty || 1)), 0);
   const totalItemsCount = cart.reduce((sum, item) => sum + (item.qty || 1), 0);
   const savings = origTotal > subtotal ? origTotal - subtotal : 0;
-  const deliveryFee = subtotal === 0 || subtotal >= 499 ? 0 : 40;
+
+  const currentZone = DELIVERY_ZONES.find(z => z.id === selectedZone) || DELIVERY_ZONES[1];
+  const isCartEligibleForSubsidy = subtotal >= 499;
+  const deliverySubsidy = (isCartEligibleForSubsidy && subtotal > 0) ? currentZone.subsidy : 0;
+  const deliveryFee = subtotal === 0 ? 0 : Math.max(0, currentZone.baseFee - deliverySubsidy);
   const finalTotal = subtotal > 0 ? subtotal + deliveryFee : 0;
 
   // Card Formatters
@@ -399,18 +483,75 @@ export default function CheckoutPage() {
           {/* STEP 2: DELIVERY ADDRESS */}
           {step === 2 && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                <h2 className="font-extrabold text-lg text-[#0B393E]">Delivery Address</h2>
-                <button
-                  onClick={() => setStep(1)}
-                  className="text-xs text-slate-500 hover:text-slate-900 font-bold flex items-center gap-1 transition cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" /> Back to Cart
-                </button>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-3">
+                <div>
+                  <h2 className="font-extrabold text-lg text-[#0B393E]">Delivery Address</h2>
+                  <p className="text-xs text-slate-500">Provide destination address for doorstep delivery</p>
+                </div>
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={handleDetectGps}
+                    disabled={isDetectingGps}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold bg-teal-50 text-[#0B444C] border border-teal-200/90 hover:bg-teal-100 px-3.5 py-1.5 rounded-xl transition cursor-pointer disabled:opacity-50 shadow-xs"
+                  >
+                    <Truck className="w-3.5 h-3.5 text-teal-600 animate-bounce" />
+                    {isDetectingGps ? 'Detecting GPS...' : '📍 Use Current Location (GPS)'}
+                  </button>
+                  <button
+                    onClick={() => setStep(1)}
+                    className="text-xs text-slate-500 hover:text-slate-900 font-bold flex items-center gap-1 transition cursor-pointer px-2 py-1"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Back to Cart
+                  </button>
+                </div>
+              </div>
+
+              {/* GPS Detected Address Banner */}
+              {addressFormData.formatted_address && (
+                <div className="bg-teal-50/90 border border-teal-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between text-xs text-[#0B444C] gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-teal-500 animate-ping shrink-0"></span>
+                    <span>
+                      GPS Detected: <strong>{addressFormData.formatted_address}</strong>
+                    </span>
+                  </div>
+                  {calculatedDistanceKm && (
+                    <span className="text-[11px] font-black bg-teal-200/80 text-teal-950 px-2.5 py-0.5 rounded-full shrink-0">
+                      ⚡ {calculatedDistanceKm} km from Shop Hub
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Address Tag Selector */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">Address Tag *</label>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { id: 'home', label: '🏡 Home' },
+                    { id: 'college', label: '🎓 College / Hostel' },
+                    { id: 'work', label: '💼 Work' },
+                    { id: 'other', label: '📍 Other' }
+                  ].map(t => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setAddressFormData(prev => ({ ...prev, tag: t.id, type: t.id }))}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        (addressFormData.tag || addressFormData.type) === t.id
+                          ? 'border-[#0B444C] bg-[#0B444C] text-white shadow-xs'
+                          : 'border-slate-200 text-slate-600 hover:border-slate-300 bg-slate-50'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">Pincode *</label>
                     <input
@@ -419,20 +560,19 @@ export default function CheckoutPage() {
                       value={addressFormData.pincode}
                       onChange={(e) => setAddressFormData({ ...addressFormData, pincode: e.target.value.replace(/\D/g, '') })}
                       className={`w-full px-3 py-2 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.pincode ? 'border-rose-500 focus:border-rose-600' : 'border-slate-200 focus:border-[#0B444C]'}`}
-                      placeholder="e.g. 110001"
+                      placeholder="e.g. 380009"
                     />
                     {addressErrors.pincode && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.pincode}</p>}
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700">State *</label>
+                    <label className="text-xs font-bold text-slate-700">Area *</label>
                     <input
                       type="text"
-                      value={addressFormData.state}
-                      onChange={(e) => setAddressFormData({ ...addressFormData, state: e.target.value })}
-                      className={`w-full px-3 py-2 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.state ? 'border-rose-500 focus:border-rose-600' : 'border-slate-200 focus:border-[#0B444C]'}`}
-                      placeholder="e.g. Delhi"
+                      value={addressFormData.area}
+                      onChange={(e) => setAddressFormData({ ...addressFormData, area: e.target.value })}
+                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C]"
+                      placeholder="e.g. Navrangpura"
                     />
-                    {addressErrors.state && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.state}</p>}
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">City *</label>
@@ -441,9 +581,20 @@ export default function CheckoutPage() {
                       value={addressFormData.city}
                       onChange={(e) => setAddressFormData({ ...addressFormData, city: e.target.value })}
                       className={`w-full px-3 py-2 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.city ? 'border-rose-500 focus:border-rose-600' : 'border-slate-200 focus:border-[#0B444C]'}`}
-                      placeholder="e.g. New Delhi"
+                      placeholder="e.g. Ahmedabad"
                     />
                     {addressErrors.city && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.city}</p>}
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">State *</label>
+                    <input
+                      type="text"
+                      value={addressFormData.state}
+                      onChange={(e) => setAddressFormData({ ...addressFormData, state: e.target.value })}
+                      className={`w-full px-3 py-2 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${addressErrors.state ? 'border-rose-500 focus:border-rose-600' : 'border-slate-200 focus:border-[#0B444C]'}`}
+                      placeholder="e.g. Gujarat"
+                    />
+                    {addressErrors.state && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.state}</p>}
                   </div>
                 </div>
 
@@ -499,6 +650,71 @@ export default function CheckoutPage() {
                     </label>
                   </div>
                 </div>
+
+                {/* Delivery Distance Zone & Shipping Speed */}
+                <div className="pt-4 border-t border-slate-100 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                      <Truck className="w-4 h-4 text-[#0B444C]" />
+                      Select Delivery Distance Radius
+                    </label>
+                    <span className="text-[10px] text-slate-500 font-medium">Distance from seller</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {DELIVERY_ZONES.map((zone) => {
+                      const isSelected = selectedZone === zone.id;
+                      const effectiveFee = isCartEligibleForSubsidy
+                        ? Math.max(0, zone.baseFee - zone.subsidy)
+                        : zone.baseFee;
+
+                      return (
+                        <div
+                          key={zone.id}
+                          onClick={() => setSelectedZone(zone.id)}
+                          className={`p-3.5 rounded-xl border-2 transition cursor-pointer flex flex-col justify-between gap-1.5 ${
+                            isSelected
+                              ? 'border-[#0B444C] bg-[#0B444C]/5 shadow-xs'
+                              : 'border-slate-200 hover:border-slate-300 bg-slate-50/50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${isSelected ? 'border-[#0B444C] bg-[#0B444C]' : 'border-slate-300'}`}>
+                                {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                              </span>
+                              <span className="text-xs font-extrabold text-slate-800">{zone.name}</span>
+                            </div>
+                            <div className="text-right">
+                              {isCartEligibleForSubsidy && zone.subsidy > 0 ? (
+                                <div className="flex items-baseline gap-1">
+                                  <span className="text-[10px] text-slate-400 line-through">₹{zone.baseFee}</span>
+                                  <span className="text-xs font-black text-emerald-700">
+                                    {effectiveFee === 0 ? 'FREE' : `₹${effectiveFee}`}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-xs font-bold text-slate-900">₹{zone.baseFee}</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between text-[10px] text-slate-500">
+                            <span>Radius: <strong>{zone.range}</strong></span>
+                            <span>ETA: <strong>{zone.eta}</strong></span>
+                          </div>
+
+                          {isCartEligibleForSubsidy && (
+                            <span className="text-[9px] bg-emerald-100 text-emerald-800 font-extrabold px-1.5 py-0.5 rounded w-max">
+                              {effectiveFee === 0 ? '100% Free Local Delivery' : `₹${zone.subsidy} Shipping Subsidy Applied`}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
               </div>
             </div>
           )}
@@ -738,13 +954,16 @@ export default function CheckoutPage() {
                 <span className="font-bold text-slate-900">₹{subtotal}</span>
               </div>
               <div className="flex justify-between text-slate-600">
-                <span>Delivery Charges</span>
-                {deliveryFee === 0 ? (
-                  <span className="text-emerald-600 font-bold">FREE</span>
-                ) : (
-                  <span className="font-bold text-slate-900">₹{deliveryFee}</span>
-                )}
+                <span>Delivery ({currentZone.range})</span>
+                <span className="font-bold text-slate-900">₹{currentZone.baseFee}</span>
               </div>
+
+              {deliverySubsidy > 0 && (
+                <div className="flex justify-between text-emerald-600 font-bold">
+                  <span>Shipping Subsidy (Cart &gt; ₹499)</span>
+                  <span>-₹{deliverySubsidy}</span>
+                </div>
+              )}
 
               {savings > 0 && (
                 <div className="flex justify-between text-emerald-600 font-bold">
@@ -757,6 +976,21 @@ export default function CheckoutPage() {
                 <span>Total Payable</span>
                 <span className="text-[#0B393E] text-xl">₹{finalTotal}</span>
               </div>
+            </div>
+
+            {/* Return Policy Notice */}
+            <div className="p-3 bg-amber-50/90 border border-amber-200/90 rounded-xl text-xs space-y-1">
+              <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                <span>🛡️</span>
+                <span>Return Policy Notice</span>
+              </div>
+              <p className="text-amber-800 text-[11px] leading-relaxed">
+                {cart.some(it => (it.book_type || it.type || '').toLowerCase() === 'reseller' || (it.book_type || it.type || '').toLowerCase() === 'resell') ? (
+                  <span><strong>Resell Books:</strong> Final Sale &mdash; No return policy applies to pre-owned books. Brand new books have a 7-day return guarantee.</span>
+                ) : (
+                  <span><strong>Brand New Books:</strong> Covered by FINDBOOKS 7-Day Replacement / Return Guarantee.</span>
+                )}
+              </p>
             </div>
 
             {/* Stepper Forward Buttons */}

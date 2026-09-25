@@ -41,7 +41,8 @@ import {
   MessageSquare,
   Clock,
   Filter,
-  Menu
+  Menu,
+  Sparkles
 } from 'lucide-react';
 
 import { useNavigate, useParams } from 'react-router-dom';
@@ -115,6 +116,29 @@ export default function AdminDashboardPage() {
     filter_option_ids: []
   });
 
+  // Central Shop Hub & AI Batching State
+  const [hubConfig, setHubConfig] = useState({
+    platform_name: 'FINDBOOKS Marketplace',
+    seller_commission_percent: 15,
+    shipping_subsidy_min_order: 499,
+    support_phone: '+91 98765 43210',
+    support_email: 'support@findbooks.in',
+    shop_name: 'FINDBOOKS Central Hub',
+    address_line: 'Near University Ground, Navrangpura',
+    area: 'Navrangpura',
+    city: 'Ahmedabad',
+    state: 'Gujarat',
+    pincode: '380009',
+    formatted_address: 'Navrangpura, Ahmedabad - 380009',
+    latitude: 23.0373,
+    longitude: 72.5524
+  });
+  const [aiBatches, setAiBatches] = useState([]);
+  const [driverPayouts, setDriverPayouts] = useState([]);
+  const [isDetectingHubGps, setIsDetectingHubGps] = useState(false);
+  const [isSavingHub, setIsSavingHub] = useState(false);
+  const [selectedDriverForBatch, setSelectedDriverForBatch] = useState({});
+
   // Load All Real Database Data from Backend APIs
   const loadData = async () => {
     try {
@@ -130,7 +154,10 @@ export default function AdminDashboardPage() {
         reportsRes,
         treeRes,
         booksRes,
-        inquiriesRes
+        inquiriesRes,
+        hubRes,
+        batchesRes,
+        payoutsRes
       ] = await Promise.allSettled([
         fetch('http://localhost:5000/api/admin/metrics').then(r => r.json()),
         fetch('http://localhost:5000/api/admin/orders').then(r => r.json()),
@@ -141,7 +168,28 @@ export default function AdminDashboardPage() {
         fetch('http://localhost:5000/api/admin/reports').then(r => r.json()),
         fetch(`http://localhost:5000/api/categories/tree?all=true&t=${Date.now()}`).then(r => r.json()),
         fetch(`http://localhost:5000/api/books?t=${Date.now()}`).then(r => r.json()),
-        contactService.getMessages()
+        contactService.getMessages(),
+        (async () => {
+          try {
+            let r = await fetch('http://localhost:5000/api/hub/address');
+            if (r.status === 404) r = await fetch('http://localhost:5000/api/admin/hub-address');
+            return await r.json();
+          } catch (e) { return { success: false }; }
+        })(),
+        (async () => {
+          try {
+            let r = await fetch('http://localhost:5000/api/hub/ai-batches');
+            if (r.status === 404) r = await fetch('http://localhost:5000/api/admin/ai-batches');
+            return await r.json();
+          } catch (e) { return { success: false }; }
+        })(),
+        (async () => {
+          try {
+            let r = await fetch('http://localhost:5000/api/hub/eod-payouts');
+            if (r.status === 404) r = await fetch('http://localhost:5000/api/admin/eod-payouts');
+            return await r.json();
+          } catch (e) { return { success: false }; }
+        })()
       ]);
 
       if (metricsRes.status === 'fulfilled' && metricsRes.value?.data) {
@@ -177,10 +225,178 @@ export default function AdminDashboardPage() {
       if (inquiriesRes.status === 'fulfilled' && inquiriesRes.value?.data) {
         setContactMessages(inquiriesRes.value.data);
       }
+      if (hubRes.status === 'fulfilled' && hubRes.value?.data) {
+        setHubConfig(hubRes.value.data);
+      } else {
+        try {
+          const localHub = localStorage.getItem('findbooks_shop_config');
+          if (localHub) setHubConfig(prev => ({ ...prev, ...JSON.parse(localHub) }));
+        } catch (e) {}
+      }
+      if (batchesRes.status === 'fulfilled' && batchesRes.value?.data) {
+        setAiBatches(batchesRes.value.data);
+      }
+      if (payoutsRes.status === 'fulfilled' && payoutsRes.value?.data) {
+        setDriverPayouts(payoutsRes.value.data);
+      }
     } catch (err) {
       console.warn('Failed to load full admin data:', err);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  // Central Shop Hub Handlers
+  const handleDetectHubGps = () => {
+    if (!navigator.geolocation) {
+      showToast('Geolocation is not supported by your browser', 'orange');
+      return;
+    }
+    setIsDetectingHubGps(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        try {
+          const res = await fetch('http://localhost:5000/api/hub/geocode/reverse', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ latitude, longitude })
+          });
+          const json = await res.json();
+          if (json.success && json.data) {
+            setHubConfig(prev => ({
+              ...prev,
+              latitude,
+              longitude,
+              area: json.data.area || '',
+              city: json.data.city || '',
+              state: json.data.state || '',
+              pincode: json.data.pincode || '',
+              formatted_address: json.data.formatted_address || ''
+            }));
+            showToast(`🎯 Shop Hub GPS Detected: ${json.data.formatted_address}`, 'teal');
+          }
+        } catch (e) {
+          showToast('Failed to reverse geocode shop location', 'orange');
+        } finally {
+          setIsDetectingHubGps(false);
+        }
+      },
+      () => {
+        setIsDetectingHubGps(false);
+        showToast('Location permission denied or unavailable', 'orange');
+      },
+      { timeout: 10000 }
+    );
+  };
+
+  const handleSaveHubConfig = async (e) => {
+    e.preventDefault();
+    setIsSavingHub(true);
+    // Always persist to localStorage immediately so admin work is never lost
+    try {
+      localStorage.setItem('findbooks_shop_config', JSON.stringify(hubConfig));
+    } catch (lsErr) {}
+
+    try {
+      let res = await fetch('http://localhost:5000/api/hub/address', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(hubConfig)
+      });
+      if (res.status === 404) {
+        res = await fetch('http://localhost:5000/api/admin/hub-address', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(hubConfig)
+        });
+      }
+      if (res.status === 404) {
+        res = await fetch('http://localhost:5000/api/admin/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(hubConfig)
+        });
+      }
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.data) {
+          setHubConfig(prev => ({ ...prev, ...data.data }));
+          try {
+            localStorage.setItem('findbooks_shop_config', JSON.stringify(data.data));
+          } catch (e) {}
+        }
+        showToast('Platform Settings & Shop Hub Address saved successfully to MongoDB!', 'teal');
+      } else {
+        // Backend 404: Node server needs a restart to load new routes into Express memory
+        showToast('Settings saved locally! Please restart backend (Ctrl+C & npm run dev) to sync with MongoDB.', 'teal');
+      }
+    } catch (err) {
+      showToast('Settings saved locally! Backend not responding.', 'teal');
+    } finally {
+      setIsSavingHub(false);
+    }
+  };
+
+  const handleAssignBatchRun = async (batch) => {
+    const driverId = selectedDriverForBatch[batch.batch_id] || (usersList.find(u => u.role === 'DELIVERY')?._id);
+    const driverObj = usersList.find(u => u._id === driverId) || { firstName: 'Delivery Agent' };
+    try {
+      const payload = {
+        batch_id: batch.batch_id,
+        delivery_partner_id: driverId || '65f01a2b3c4d5e6f7a8b9c0d',
+        delivery_partner_name: `${driverObj.firstName || 'Driver'} ${driverObj.lastName || ''}`.trim(),
+        area_name: batch.area_name,
+        stops: batch.stops,
+        total_distance_km: batch.total_distance_km
+      };
+      let res = await fetch('http://localhost:5000/api/hub/assign-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.status === 404) {
+        res = await fetch('http://localhost:5000/api/admin/assign-batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message);
+      showToast(`Batch ${batch.batch_id} assigned to ${driverObj.firstName}!`, 'teal');
+      setAiBatches(prev => prev.map(b => b.batch_id === batch.batch_id ? { ...b, status: 'ASSIGNED' } : b));
+    } catch (err) {
+      showToast(err.message || 'Failed to assign batch', 'orange');
+    }
+  };
+
+  const handleTransferPayout = async (payout) => {
+    try {
+      const payload = {
+        driver_id: payout.driver_id,
+        amount: payout.total_payout_inr,
+        upi_id: payout.upi_id
+      };
+      let res = await fetch('http://localhost:5000/api/hub/eod-payouts/transfer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.status === 404) {
+        res = await fetch('http://localhost:5000/api/admin/eod-payouts/transfer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message);
+      showToast(data.message, 'teal');
+      setDriverPayouts(prev => prev.map(p => p.driver_id === payout.driver_id ? { ...p, payout_status: 'TRANSFERRED' } : p));
+    } catch (err) {
+      showToast('Failed to initiate payout transfer', 'orange');
     }
   };
 
@@ -1496,40 +1712,241 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* ================= TAB 7: DELIVERY ================= */}
+        {/* ================= TAB 7: DELIVERY & AI 5KM HYPERLOCAL BATCHING ================= */}
         {activeTab === 'delivery' && (
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div>
-                <h3 className="font-extrabold text-base text-slate-900">Logistics &amp; Delivery ({deliveriesList.length})</h3>
-                <p className="text-xs text-slate-500">Live courier tracking and shipment monitoring</p>
+          <div className="space-y-6">
+            {/* AI 5KM Hyperlocal Batch Clusters Section */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-teal-500 animate-pulse"></span>
+                    <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-teal-600" />
+                      AI 5km Hyperlocal Batch Clusters
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-500 pt-0.5">
+                    AI groups multiple seller collections (pickups) &amp; buyer deliveries (drops) within 5km radius into a single loop trip to minimize fuel and time.
+                  </p>
+                </div>
+
+                <div className="text-xs font-bold bg-teal-50 text-[#0B444C] border border-teal-200/90 px-3 py-1.5 rounded-xl self-start sm:self-auto">
+                  Origin: <strong>{hubConfig.formatted_address || 'Navrangpura Hub'}</strong>
+                </div>
               </div>
+
+              {aiBatches.length === 0 ? (
+                <div className="py-8 text-center text-slate-400 text-xs italic">
+                  No active 5km clusters pending today.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {aiBatches.map((batch) => (
+                    <div key={batch.batch_id} className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 space-y-3.5 hover:border-slate-300 transition">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-black text-slate-900">{batch.batch_id}</span>
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              batch.status === 'ASSIGNED' ? 'bg-emerald-100 text-emerald-800' : 'bg-teal-100 text-teal-800'
+                            }`}>
+                              {batch.status === 'ASSIGNED' ? '✓ Assigned' : '✨ AI Suggested'}
+                            </span>
+                          </div>
+                          <h4 className="text-xs font-extrabold text-[#0B393E] pt-0.5">{batch.area_name}</h4>
+                        </div>
+
+                        <div className="text-right">
+                          <span className="text-xs font-black text-slate-900 block">{batch.total_distance_km} km loop</span>
+                          <span className="text-[10px] text-slate-500 font-medium">~{batch.estimated_duration_mins} mins</span>
+                        </div>
+                      </div>
+
+                      {/* AI Efficiency Badge */}
+                      <div className="bg-teal-50/80 border border-teal-200/70 rounded-xl p-2.5 text-[11px] text-teal-900 space-y-1">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <span>📦 {batch.pickups_count} Pickups (Sellers)</span>
+                          <span>&middot;</span>
+                          <span>🚀 {batch.drops_count} Drops (Buyers)</span>
+                        </div>
+                        <p className="text-[10px] text-teal-800/90 leading-relaxed">{batch.ai_recommendation}</p>
+                      </div>
+
+                      {/* Stops Sequence */}
+                      <div className="space-y-1.5 pt-1">
+                        <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">
+                          Optimized Multi-Stop Route:
+                        </span>
+                        <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                          {batch.stops?.map((stop, sIdx) => (
+                            <div key={sIdx} className="flex items-center justify-between text-[11px] bg-white border border-slate-200/80 rounded-lg p-2">
+                              <div className="flex items-center gap-2">
+                                <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-black flex items-center justify-center">
+                                  {stop.stop_sequence || sIdx + 1}
+                                </span>
+                                <span className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase ${
+                                  stop.type === 'PICKUP' ? 'bg-amber-100 text-amber-900' : 'bg-blue-100 text-blue-900'
+                                }`}>
+                                  {stop.type}
+                                </span>
+                                <span className="font-bold text-slate-800 truncate max-w-[140px] sm:max-w-[200px]">
+                                  {stop.book_title || stop.contact_name}
+                                </span>
+                              </div>
+                              <span className="text-[10px] text-slate-500 truncate max-w-[100px]">{stop.address}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* 1-Click Assignment */}
+                      <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between gap-2">
+                        <select
+                          value={selectedDriverForBatch[batch.batch_id] || ''}
+                          onChange={(e) => setSelectedDriverForBatch({ ...selectedDriverForBatch, [batch.batch_id]: e.target.value })}
+                          className="bg-white border border-slate-200 text-slate-800 text-xs rounded-xl px-2.5 py-1.5 font-medium flex-1 focus:outline-hidden"
+                        >
+                          <option value="">Select Delivery Boy</option>
+                          {usersList
+                            .filter(u => u.role === 'DELIVERY')
+                            .map(u => (
+                              <option key={u._id} value={u._id}>
+                                🚴 {u.firstName} {u.lastName || ''} ({u.phone || 'Ready'})
+                              </option>
+                            ))}
+                        </select>
+
+                        <button
+                          onClick={() => handleAssignBatchRun(batch)}
+                          className="px-4 py-1.5 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold text-xs rounded-xl shadow-xs transition cursor-pointer shrink-0"
+                        >
+                          Assign 1-Click Run
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {deliveriesList.length === 0 ? (
-              <div className="py-12 text-center text-slate-400 text-xs italic">No active deliveries.</div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {deliveriesList.map((del) => (
-                  <div key={del._id} className="p-5 rounded-xl border border-slate-200 space-y-3 bg-slate-50/50">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-bold text-xs text-slate-900">{del.order_number}</h4>
-                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
-                        del.order_status === 'DELIVERED' ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'
-                      }`}>
-                        {del.order_status}
-                      </span>
-                    </div>
-                    <div className="text-xs text-slate-700">
-                      Partner: <strong>{del.delivery_agent_name}</strong>
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      Buyer: {del.buyer?.firstName || 'Customer'} · ₹{del.total_amount}
-                    </div>
-                  </div>
-                ))}
+            {/* End-of-Day (EOD) Distance-Based Driver Payout Engine */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-2">
+                <div>
+                  <h3 className="font-extrabold text-base text-slate-900">
+                    💼 End-of-Day (EOD) Distance-Based Partner Payouts
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Payout Formula: Base Pay (₹150) + Stops (×₹20) + Total Km Distance (×₹5/km) + On-Time Bonus (₹50)
+                  </p>
+                </div>
+                <span className="text-xs font-mono font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-lg self-start sm:self-auto">
+                  Date: {new Date().toISOString().split('T')[0]}
+                </span>
               </div>
-            )}
+
+              {driverPayouts.length === 0 ? (
+                <div className="py-6 text-center text-slate-400 text-xs italic">
+                  No active driver runs recorded for today yet.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {driverPayouts.map((driver) => (
+                    <div key={driver.driver_id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h4 className="font-bold text-xs text-slate-900">{driver.driver_name}</h4>
+                          <span className="text-[11px] text-slate-500 font-mono">{driver.phone} &middot; UPI: {driver.upi_id}</span>
+                        </div>
+                        <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                          driver.payout_status === 'TRANSFERRED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          {driver.payout_status}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-[11px] bg-white p-2.5 rounded-xl border border-slate-200/80">
+                        <div>
+                          <span className="text-slate-400 text-[10px] block">DISTANCE</span>
+                          <span className="font-extrabold text-slate-800">{driver.total_distance_km} km</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 text-[10px] block">STOPS COMPLETED</span>
+                          <span className="font-extrabold text-slate-800">{driver.stops_completed} stops</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 text-[10px] block">TOTAL PAYOUT</span>
+                          <span className="font-black text-emerald-700 text-xs">₹{driver.total_payout_inr}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1">
+                        <span>Base ₹{driver.breakdown?.base_pay} + Stops ₹{driver.breakdown?.stop_earnings} + Km ₹{driver.breakdown?.distance_earnings} + Bonus ₹{driver.breakdown?.on_time_bonus}</span>
+                        {driver.payout_status !== 'TRANSFERRED' && (
+                          <button
+                            onClick={() => handleTransferPayout(driver)}
+                            className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg cursor-pointer transition text-[11px]"
+                          >
+                            Transfer ₹{driver.total_payout_inr}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Individual Live Orders Under Delivery */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="font-extrabold text-sm text-slate-900">Individual Active Deliveries ({deliveriesList.length})</h3>
+                <span className="text-xs text-slate-500">Live individual customer parcels</span>
+              </div>
+
+              {deliveriesList.length === 0 ? (
+                <div className="py-6 text-center text-slate-400 text-xs italic">No individual deliveries active.</div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {deliveriesList.map((del) => (
+                    <div key={del._id} className="p-4 rounded-xl border border-slate-200 space-y-2 bg-slate-50/50">
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-bold text-xs text-slate-900">{del.order_number}</h4>
+                        <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
+                          del.order_status === 'DELIVERED' ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'
+                        }`}>
+                          {del.order_status}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-700">
+                        Partner: <strong>{del.delivery_agent_name}</strong>
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Buyer: {del.buyer?.firstName || 'Customer'} · ₹{del.total_amount}
+                      </div>
+
+                      {del.collection_issue?.has_issue && (
+                        <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs space-y-1 mt-1">
+                          <div className="flex items-center justify-between text-rose-800 font-bold">
+                            <span>⚠️ Issue: {del.collection_issue.issue_type?.replace(/_/g, ' ')}</span>
+                            <span className="text-[10px] text-slate-500">{del.collection_issue.reported_by_driver}</span>
+                          </div>
+                          <p className="text-rose-700 text-[11px] leading-snug">
+                            "{del.collection_issue.issue_reason}"
+                          </p>
+                          {del.collection_issue.penalty_charged_to_seller > 0 && (
+                            <span className="text-[10px] font-black text-rose-900 bg-rose-200/70 px-2 py-0.5 rounded inline-block">
+                              15% Platform Commission Debited: ₹{del.collection_issue.penalty_charged_to_seller}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -1703,35 +2120,215 @@ export default function AdminDashboardPage() {
         {activeTab === 'settings' && (
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
             <div className="border-b border-slate-100 pb-4">
-              <h3 className="font-extrabold text-base text-slate-900">Platform Settings</h3>
-              <p className="text-xs text-slate-500">Marketplace parameters and configurations</p>
+              <h3 className="font-extrabold text-base text-slate-900">Platform Settings &amp; Shop Location</h3>
+              <p className="text-xs text-slate-500">Marketplace parameters, fixed shop hub location, and logistics configurations saved in ShopConfig</p>
             </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                showToast('Settings saved successfully!', 'teal');
-              }}
-              className="space-y-4 max-w-xl text-xs"
-            >
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Platform Name</label>
-                <input type="text" defaultValue="FINDBOOKS Marketplace" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium" />
+            <form onSubmit={handleSaveHubConfig} className="space-y-6 text-xs">
+              {/* Marketplace Parameters Card */}
+              <div className="bg-slate-50/70 border border-slate-200/90 rounded-2xl p-5 space-y-4">
+                <h4 className="font-black text-sm text-[#0B393E] flex items-center gap-2 border-b border-slate-200/70 pb-3">
+                  <Tag className="w-4 h-4 text-[#0B444C]" />
+                  Marketplace &amp; Financial Parameters
+                </h4>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Platform Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={hubConfig.platform_name || ''}
+                      onChange={(e) => setHubConfig({ ...hubConfig, platform_name: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Seller Platform Commission (%) *</label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      max={100}
+                      value={hubConfig.seller_commission_percent ?? 15}
+                      onChange={(e) => setHubConfig({ ...hubConfig, seller_commission_percent: Number(e.target.value) })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Shipping Subsidy Min Order (₹) *</label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      value={hubConfig.shipping_subsidy_min_order ?? 499}
+                      onChange={(e) => setHubConfig({ ...hubConfig, shipping_subsidy_min_order: Number(e.target.value) })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Seller Platform Commission (%)</label>
-                <input type="number" defaultValue="15" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium" />
+
+              {/* Central Shop / Hub Fixed Location Configuration */}
+              <div className="bg-slate-50/70 border border-slate-200/90 rounded-2xl p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200/70 pb-3 gap-2">
+                  <div>
+                    <h4 className="font-black text-sm text-[#0B393E] flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-[#F39800]" />
+                      Fixed Central Shop / Hub Address (GPS Reference)
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      All pickup &amp; delivery travel distances and shipping fees are calculated precisely from this origin location.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleDetectHubGps}
+                    disabled={isDetectingHubGps}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold bg-white text-[#0B444C] border border-[#0B444C]/30 hover:bg-[#0B444C]/5 px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-teal-600 animate-bounce" />
+                    {isDetectingHubGps ? 'Detecting GPS with TomTom...' : '🎯 Detect Shop GPS Location'}
+                  </button>
+                </div>
+
+                {hubConfig.formatted_address && (
+                  <div className="bg-teal-50 border border-teal-200/80 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs text-[#0B444C]">
+                    <span>
+                      Live Hub Location: <strong className="underline">{hubConfig.formatted_address}</strong>
+                    </span>
+                    <span className="text-[10px] font-mono bg-teal-200/70 px-2 py-0.5 rounded font-bold">
+                      {hubConfig.latitude?.toFixed(4)}, {hubConfig.longitude?.toFixed(4)}
+                    </span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Hub / Shop Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={hubConfig.shop_name || ''}
+                      onChange={(e) => setHubConfig({ ...hubConfig, shop_name: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Support Phone</label>
+                    <input
+                      type="text"
+                      value={hubConfig.support_phone || ''}
+                      onChange={(e) => setHubConfig({ ...hubConfig, support_phone: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Support Email</label>
+                    <input
+                      type="email"
+                      value={hubConfig.support_email || ''}
+                      onChange={(e) => setHubConfig({ ...hubConfig, support_email: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-2 md:col-span-3">
+                    <label className="font-bold text-slate-700">Address Line / Landmark *</label>
+                    <input
+                      type="text"
+                      required
+                      value={hubConfig.address_line || ''}
+                      onChange={(e) => setHubConfig({ ...hubConfig, address_line: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                      placeholder="e.g. Near University Ground, Navrangpura"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Area *</label>
+                    <input
+                      type="text"
+                      required
+                      value={hubConfig.area || ''}
+                      onChange={(e) => setHubConfig({ ...hubConfig, area: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                      placeholder="e.g. Navrangpura"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">City *</label>
+                    <input
+                      type="text"
+                      required
+                      value={hubConfig.city || ''}
+                      onChange={(e) => setHubConfig({ ...hubConfig, city: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                      placeholder="e.g. Ahmedabad"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Pincode *</label>
+                    <input
+                      type="text"
+                      required
+                      value={hubConfig.pincode || ''}
+                      onChange={(e) => setHubConfig({ ...hubConfig, pincode: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                      placeholder="e.g. 380009"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">State *</label>
+                    <input
+                      type="text"
+                      required
+                      value={hubConfig.state || ''}
+                      onChange={(e) => setHubConfig({ ...hubConfig, state: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                      placeholder="e.g. Gujarat"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">GPS Latitude</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={hubConfig.latitude ?? ''}
+                      onChange={(e) => setHubConfig({ ...hubConfig, latitude: Number(e.target.value) })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">GPS Longitude</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={hubConfig.longitude ?? ''}
+                      onChange={(e) => setHubConfig({ ...hubConfig, longitude: Number(e.target.value) })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Free Shipping Minimum Order (₹)</label>
-                <input type="number" defaultValue="499" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium" />
+
+              <div className="pt-2">
+                <button
+                  type="submit"
+                  disabled={isSavingHub}
+                  className="px-8 py-3 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold text-xs rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingHub ? 'Saving Settings...' : '💾 Save Platform & Shop Hub Settings'}
+                </button>
               </div>
-              <button
-                type="submit"
-                className="px-6 py-2.5 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold text-xs rounded-xl shadow-xs transition cursor-pointer"
-              >
-                Save Changes
-              </button>
             </form>
           </div>
         )}
@@ -2212,10 +2809,25 @@ export default function AdminDashboardPage() {
                     onChange={(e) => setBookFormData({ ...bookFormData, book_type: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                   >
-                    <option value="reseller">Reseller Listing (resell)</option>
-                    <option value="new">Brand New (new)</option>
+                    <option value="reseller">Reseller Listing (Single Unit, Auto-deleted on sale)</option>
+                    <option value="new">Brand New (Multiple Units with Stock)</option>
                   </select>
                 </div>
+
+                {bookFormData.book_type === 'new' && (
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-slate-700">Stock Inventory Units (New Books) *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      placeholder="e.g. 25"
+                      value={bookFormData.stock ?? 10}
+                      onChange={(e) => setBookFormData({ ...bookFormData, stock: Number(e.target.value) })}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                    />
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <label className="font-bold text-slate-700">Inventory Status *</label>
@@ -2268,29 +2880,54 @@ export default function AdminDashboardPage() {
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
-                          const reader = new FileReader();
-                          reader.onload = async () => {
-                            try {
-                              showToast('Uploading image to Cloudinary...', 'teal');
-                              const res = await fetch('http://localhost:5000/api/upload/image', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ image: reader.result, folder: 'findbooks/books' })
-                              });
-                              const data = await res.json();
-                              if (data.success && data.data?.secure_url) {
-                                setBookFormData(prev => ({ ...prev, image_front_url: data.data.secure_url }));
-                                showToast('Cloudinary image uploaded successfully!', 'teal');
-                              } else {
-                                setBookFormData(prev => ({ ...prev, image_front_url: reader.result }));
-                                showToast(data.message || 'Image attached locally', 'orange');
-                              }
-                            } catch (err) {
-                              setBookFormData(prev => ({ ...prev, image_front_url: reader.result }));
-                              showToast('Image attached locally', 'teal');
+                          try {
+                            showToast('Compressing and uploading image...', 'teal');
+                            const compressed = await new Promise((resolve, reject) => {
+                              const reader = new FileReader();
+                              reader.onload = (ev) => {
+                                const img = new Image();
+                                img.onload = () => {
+                                  let { width, height } = img;
+                                  const maxDim = 1200;
+                                  if (width > maxDim || height > maxDim) {
+                                    if (width > height) {
+                                      height = Math.round((height * maxDim) / width);
+                                      width = maxDim;
+                                    } else {
+                                      width = Math.round((width * maxDim) / height);
+                                      height = maxDim;
+                                    }
+                                  }
+                                  const canvas = document.createElement('canvas');
+                                  canvas.width = width;
+                                  canvas.height = height;
+                                  const ctx = canvas.getContext('2d');
+                                  ctx.drawImage(img, 0, 0, width, height);
+                                  resolve(canvas.toDataURL('image/jpeg', 0.82));
+                                };
+                                img.onerror = () => resolve(ev.target.result);
+                                img.src = ev.target.result;
+                              };
+                              reader.onerror = reject;
+                              reader.readAsDataURL(file);
+                            });
+
+                            const res = await fetch('http://localhost:5000/api/upload/image', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ image: compressed, folder: 'findbooks/books' })
+                            });
+                            const data = await res.json();
+                            if (data.success && data.data?.secure_url) {
+                              setBookFormData(prev => ({ ...prev, image_front_url: data.data.secure_url }));
+                              showToast('Cloudinary image uploaded successfully!', 'teal');
+                            } else {
+                              setBookFormData(prev => ({ ...prev, image_front_url: compressed }));
+                              showToast(data.message || 'Image attached locally (compressed)', 'orange');
                             }
-                          };
-                          reader.readAsDataURL(file);
+                          } catch (err) {
+                            showToast('Failed to process image', 'orange');
+                          }
                         }}
                       />
                     </label>
@@ -2304,7 +2941,12 @@ export default function AdminDashboardPage() {
                   />
                   {bookFormData.image_front_url && (
                     <div className="flex items-center gap-2 pt-1 text-[11px] text-slate-500">
-                      <img src={bookFormData.image_front_url} alt="Cover Preview" className="w-8 h-10 object-cover rounded border" />
+                      <img
+                        src={bookFormData.image_front_url}
+                        alt="Cover Preview"
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        className="w-8 h-10 object-cover rounded border"
+                      />
                       <span className="truncate max-w-sm">{bookFormData.image_front_url}</span>
                     </div>
                   )}
@@ -2314,14 +2956,26 @@ export default function AdminDashboardPage() {
               {/* Dynamic Filter Group Selector for this Book's Category */}
               <div className="space-y-3 pt-2 border-t border-slate-100 bg-slate-50 p-4 rounded-2xl border">
                 <div className="flex items-center justify-between">
-                  <label className="font-extrabold text-slate-900 text-xs">
-                    Assign Filter Attributes (BookFilterMapping)
-                  </label>
-                  <span className="text-[10px] text-slate-400">Select applicable options</span>
+                  <div className="space-y-0.5">
+                    <label className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
+                      <Tag className="w-3.5 h-3.5 text-[#0B444C]" />
+                      Assign Filter Options (BookFilterMapping Tags)
+                    </label>
+                    <p className="text-[10px] text-slate-500">Click any filter option below to tag this book for catalog search</p>
+                  </div>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    bookFormData.filter_option_ids.length > 0 ? 'bg-[#0B444C] text-white' : 'bg-slate-200 text-slate-600'
+                  }`}>
+                    {bookFormData.filter_option_ids.length} tags selected
+                  </span>
                 </div>
 
                 {(() => {
-                  const selectedCategoryNode = categoryTree.find(c => (c._id || c.id) === bookFormData.category_id);
+                  const selectedCategoryNode = categoryTree.find(c => String(c._id || c.id) === String(bookFormData.category_id))
+                    || categoryTree.find(c => {
+                      const pId = c.parent_id?._id || c.parent_id;
+                      return String(pId) === String(bookFormData.category_id) || String(c._id || c.id) === String(bookFormData.category_id);
+                    });
                   const subcategoriesList = selectedCategoryNode?.subcategories || selectedCategoryNode?.groups || [];
                   if (!selectedCategoryNode || subcategoriesList.length === 0) {
                     return (

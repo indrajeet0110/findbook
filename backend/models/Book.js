@@ -51,6 +51,20 @@ const bookSchema = new mongoose.Schema({
     lowercase: true,
     trim: true
   },
+  condition: {
+    type: String,
+    enum: ['Brand New', 'Like New', 'Good', 'Fair', 'Poor'],
+    default: function() {
+      return this.book_type === 'new' ? 'Brand New' : 'Good';
+    }
+  },
+  stock: {
+    type: Number,
+    default: function() {
+      return this.book_type === 'new' ? 10 : 1;
+    },
+    min: 0
+  },
 
   // Backward compatibility fields for UI catalog cards
   author: {

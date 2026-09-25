@@ -62,9 +62,7 @@ export const createCategory = async (req, res) => {
       parent_id,
       level,
       order,
-      is_active,
-      icon,
-      image_url
+      is_active
     } = req.body;
 
     if (!name || !name.trim()) {
@@ -93,9 +91,7 @@ export const createCategory = async (req, res) => {
       parent_id: validParentId,
       level: calculatedLevel,
       order: order !== undefined ? Number(order) : 0,
-      is_active: is_active !== undefined ? Boolean(is_active) : true,
-      icon: icon?.trim() || 'BookOpen',
-      image_url: image_url?.trim() || ''
+      is_active: is_active !== undefined ? Boolean(is_active) : true
     });
 
     const saved = await newCategory.save();
@@ -120,9 +116,7 @@ export const updateCategory = async (req, res) => {
       parent_id,
       level,
       order,
-      is_active,
-      icon,
-      image_url
+      is_active
     } = req.body;
 
     const category = await Category.findById(req.params.id);
@@ -142,8 +136,6 @@ export const updateCategory = async (req, res) => {
     if (level !== undefined) category.level = Number(level);
     if (order !== undefined) category.order = Number(order);
     if (is_active !== undefined) category.is_active = Boolean(is_active);
-    if (icon !== undefined) category.icon = icon.trim();
-    if (image_url !== undefined) category.image_url = image_url.trim();
 
     const updated = await category.save();
     const populated = await Category.findById(updated._id).populate('parent_id', 'name slug level');
