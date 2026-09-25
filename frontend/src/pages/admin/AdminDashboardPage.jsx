@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { contactService } from '../../services';
 import { cachedFetch, clientCache } from '../../utils/cache';
 import { AdminDashboardSkeleton } from '../../components/skeletons';
+import TomTomMap from '../../components/TomTomMap';
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -42,7 +43,9 @@ import {
   Clock,
   Filter,
   Menu,
-  Sparkles
+  Sparkles,
+  Navigation,
+  UploadCloud
 } from 'lucide-react';
 
 import { useNavigate, useParams } from 'react-router-dom';
@@ -108,9 +111,13 @@ export default function AdminDashboardPage() {
     title: '',
     author_or_publisher: '',
     category_id: '',
-    book_type: 'reseller',
+    subcategory_id: '',
+    book_type: 'new',
+    condition: 'Brand New',
+    stock: 10,
     original_price: '',
     expected_price: '',
+    description: '',
     image_front_url: '',
     status: 'ACTIVE',
     filter_option_ids: []
@@ -138,6 +145,10 @@ export default function AdminDashboardPage() {
   const [isDetectingHubGps, setIsDetectingHubGps] = useState(false);
   const [isSavingHub, setIsSavingHub] = useState(false);
   const [selectedDriverForBatch, setSelectedDriverForBatch] = useState({});
+  const [selectedBatchForMap, setSelectedBatchForMap] = useState(null);
+  const [showCorridorMap, setShowCorridorMap] = useState(true);
+  const [showOrdersMap, setShowOrdersMap] = useState(false);
+  const [ordersMapMode, setOrdersMapMode] = useState('corridor');
 
   // Load All Real Database Data from Backend APIs
   const loadData = async () => {
@@ -751,9 +762,13 @@ export default function AdminDashboardPage() {
       title: '',
       author_or_publisher: '',
       category_id: categoriesList[0]?._id || '',
-      book_type: 'reseller',
+      subcategory_id: '',
+      book_type: 'new',
+      condition: 'Brand New',
+      stock: 10,
       original_price: '',
       expected_price: '',
+      description: '',
       image_front_url: '',
       status: 'ACTIVE',
       filter_option_ids: []
@@ -764,11 +779,17 @@ export default function AdminDashboardPage() {
   const handleOpenEditBook = async (book) => {
     setEditingBook(book);
     let selectedOptions = [];
+    let detectedSubId = book.subcategory_id?._id || book.subcategory_id || '';
     try {
       const res = await fetch(`http://localhost:5000/api/books/${book._id || book.id}`);
       const data = await res.json();
       if (data?.data?.mappings) {
         selectedOptions = data.data.mappings.map(m => m.filter_option_id?._id || m.filter_option_id);
+        if (!detectedSubId && data.data.mappings.length > 0) {
+          const firstMap = data.data.mappings[0];
+          const subObj = firstMap.filter_option_id?.subcategory_id || firstMap.filter_option_id?.filter_group_id;
+          detectedSubId = subObj?._id || subObj || '';
+        }
       }
     } catch (e) {}
 
@@ -776,9 +797,13 @@ export default function AdminDashboardPage() {
       title: book.title || '',
       author_or_publisher: book.author_or_publisher || book.author || '',
       category_id: book.category_id?._id || book.category_id || categoriesList[0]?._id || '',
-      book_type: book.book_type || 'reseller',
+      subcategory_id: detectedSubId,
+      book_type: book.book_type || 'new',
+      condition: book.condition || 'Brand New',
+      stock: book.stock !== undefined ? book.stock : 10,
       original_price: book.original_price || book.orig || '',
       expected_price: book.expected_price || book.price || '',
+      description: book.description || '',
       image_front_url: book.image_front_url || '',
       status: book.status || 'ACTIVE',
       filter_option_ids: selectedOptions
@@ -805,8 +830,11 @@ export default function AdminDashboardPage() {
         author_or_publisher: bookFormData.author_or_publisher.trim(),
         original_price: Number(bookFormData.original_price),
         expected_price: Number(bookFormData.expected_price),
+        description: bookFormData.description ? bookFormData.description.trim() : '',
         category_id: bookFormData.category_id || null,
-        book_type: bookFormData.book_type || 'reseller',
+        book_type: bookFormData.book_type || 'new',
+        condition: bookFormData.condition || 'Brand New',
+        stock: Number(bookFormData.stock) >= 0 ? Number(bookFormData.stock) : 10,
         status: bookFormData.status || 'ACTIVE',
         filter_option_ids: bookFormData.filter_option_ids || []
       };
@@ -820,6 +848,7 @@ export default function AdminDashboardPage() {
       if (!res.ok) throw new Error(data.message || 'Error');
 
       showToast(`Book "<strong>${bookFormData.title}</strong>" ${editingBook ? 'updated' : 'listed'} successfully!`, 'teal');
+      clientCache.invalidate('books');
       await loadData();
     } catch (err) {
       showToast('Failed to save book listing', 'orange');
@@ -833,6 +862,7 @@ export default function AdminDashboardPage() {
     try {
       await fetch(`http://localhost:5000/api/books/${book._id || book.id}`, { method: 'DELETE' });
       showToast(`Book "<strong>${book.title}</strong>" deleted`, 'orange');
+      clientCache.invalidate('books');
       await loadData();
     } catch (err) {
       showToast('Failed to delete book', 'orange');
@@ -853,7 +883,7 @@ export default function AdminDashboardPage() {
     },
     {
       group: 'CATALOG', items: [
-        { id: 'inventory', label: 'Inventory', icon: BookOpen, badge: booksList.length > 0 ? `${booksList.length}` : undefined },
+        { id: 'inventory', label: 'Books', icon: BookOpen, badge: booksList.length > 0 ? `${booksList.length}` : undefined },
         { id: 'categories', label: 'Categories', icon: Tag, badge: categoryTree.length > 0 ? `${categoryTree.length}` : undefined },
       ]
     },
@@ -1210,9 +1240,250 @@ export default function AdminDashboardPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
               <div>
                 <h3 className="font-extrabold text-base text-slate-900">All Marketplace Orders ({ordersList.length})</h3>
-                <p className="text-xs text-slate-500">Live order fulfillment, courier assignments, and status updates</p>
+                <p className="text-xs text-slate-500">Live order fulfillment, AI corridor grouping, and driver delivery assignments</p>
+              </div>
+
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <button
+                  onClick={() => setShowOrdersMap(!showOrdersMap)}
+                  className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center gap-2"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-[#F39800]" />
+                  <span>{showOrdersMap ? 'Hide Route Map' : 'Show Grouping & Delivery Map'}</span>
+                </button>
               </div>
             </div>
+
+            {/* Interactive Logistics & Driver Assignment Map UI */}
+            {showOrdersMap && (
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4.5 space-y-4 shadow-lg text-white">
+                {/* Header Controls: Mode Switcher & Hub Origin */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span className="font-extrabold text-xs text-white">
+                      AI Route Grouping &amp; Driver Assignment Console
+                    </span>
+                    <span className="text-[10px] text-teal-300 font-mono bg-teal-950/80 border border-teal-800/50 px-2 py-0.5 rounded-md">
+                      Origin: Navrangpura Central Hub
+                    </span>
+                  </div>
+
+                  {/* Mode Switcher Tabs */}
+                  <div className="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 self-start md:self-auto">
+                    <button
+                      onClick={() => setOrdersMapMode('corridor')}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                        ordersMapMode === 'corridor'
+                          ? 'bg-[#0B444C] text-white shadow-xs'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Navigation className="w-3 h-3 text-[#F39800]" />
+                      <span>🧭 Grouped Runs &amp; Driver Route</span>
+                    </button>
+                    <button
+                      onClick={() => setOrdersMapMode('all')}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                        ordersMapMode === 'all'
+                          ? 'bg-[#0B444C] text-white shadow-xs'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <MapPin className="w-3 h-3 text-[#F39800]" />
+                      <span>📍 All Plotted Destinations ({ordersList.length})</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Corridor Grouping Mode */}
+                {ordersMapMode === 'corridor' && (
+                  <div className="space-y-3">
+                    {/* Batch Selection Pills */}
+                    {aiBatches.length > 0 ? (
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                        <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider shrink-0">
+                          Active Corridors:
+                        </span>
+                        {aiBatches.map((b) => {
+                          const isSelected = (selectedBatchForMap || aiBatches[0]?.batch_id) === b.batch_id;
+                          return (
+                            <button
+                              key={b.batch_id}
+                              onClick={() => setSelectedBatchForMap(b.batch_id)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer flex items-center gap-2 shrink-0 ${
+                                isSelected
+                                  ? 'bg-[#F39800] text-slate-950 shadow-sm'
+                                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                              }`}
+                            >
+                              <span>{b.batch_id}</span>
+                              <span className="text-[10px] opacity-80 font-normal">
+                                ({b.farthest_anchor || b.area_name})
+                              </span>
+                              <span className="text-[9px] bg-black/20 px-1.5 py-0.5 rounded-md font-mono">
+                                {b.stops?.length || 0} stops
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-400 italic">No grouped batches currently active.</div>
+                    )}
+
+                    {/* Active Selected Corridor Run Bar */}
+                    {(() => {
+                      const activeBatch = aiBatches.find(b => b.batch_id === (selectedBatchForMap || aiBatches[0]?.batch_id)) || aiBatches[0];
+                      if (!activeBatch) return null;
+
+                      const assignedDriverId = selectedDriverForBatch[activeBatch.batch_id];
+                      const assignedDriver = usersList.find(u => u._id === assignedDriverId);
+
+                      return (
+                        <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-extrabold text-sm text-white">{activeBatch.area_name}</span>
+                                {activeBatch.corridor_direction && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-950 text-indigo-300 border border-indigo-800/60">
+                                    🧭 {activeBatch.corridor_direction}
+                                  </span>
+                                )}
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-800/60">
+                                  {activeBatch.total_distance_km} km loop (~{activeBatch.estimated_duration_mins} mins)
+                                </span>
+                              </div>
+                              <div className="text-xs text-slate-300 flex items-center gap-2 flex-wrap">
+                                <span className="font-bold text-[#F39800]">🎯 Farthest Anchor: {activeBatch.farthest_anchor || 'Anchor Point'}</span>
+                                <span>&middot;</span>
+                                <span className="text-slate-400">
+                                  📦 {activeBatch.pickups_count || 0} Pickups &middot; 🚀 {activeBatch.drops_count || 0} Drops
+                                </span>
+                                {activeBatch.roadside_merged_stops?.length > 0 && (
+                                  <>
+                                    <span>&middot;</span>
+                                    <span className="text-teal-400 text-[11px]">
+                                      Roadside merged: {activeBatch.roadside_merged_stops.join(', ')}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Driver Assignment Dropdown & 1-Click Action */}
+                            <div className="flex items-center gap-2 bg-slate-900 p-1.5 rounded-xl border border-slate-800 shrink-0">
+                              <select
+                                value={selectedDriverForBatch[activeBatch.batch_id] || ''}
+                                onChange={(e) => setSelectedDriverForBatch({ ...selectedDriverForBatch, [activeBatch.batch_id]: e.target.value })}
+                                className="bg-slate-950 border border-slate-700 text-white text-xs rounded-lg px-2.5 py-1.5 font-medium focus:outline-hidden"
+                              >
+                                <option value="">Select Delivery Driver</option>
+                                {usersList
+                                  .filter(u => u.role === 'DELIVERY')
+                                  .map(u => (
+                                    <option key={u._id} value={u._id}>
+                                      🚴 {u.firstName} {u.lastName || ''} ({u.phone || 'Ready'})
+                                    </option>
+                                  ))}
+                              </select>
+
+                              <button
+                                onClick={() => handleAssignBatchRun(activeBatch)}
+                                className="px-3.5 py-1.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-lg shadow-xs transition cursor-pointer shrink-0"
+                              >
+                                Assign Run to Driver
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* TomTom Map for Selected Corridor Run */}
+                          {(() => {
+                            const hubLng = hubConfig.longitude || 72.5524;
+                            const hubLat = hubConfig.latitude || 23.0373;
+                            const markers = [
+                              {
+                                lng: hubLng,
+                                lat: hubLat,
+                                label: '🏢 FINDBOOKS Hub (Navrangpura Origin)',
+                                color: '#0B444C',
+                                popup: `<b>FINDBOOKS Central Hub</b><br/>${hubConfig.formatted_address || 'Navrangpura, Ahmedabad'}`
+                              },
+                              ...(activeBatch.stops || []).map((s, idx) => ({
+                                lng: s.longitude,
+                                lat: s.latitude,
+                                label: `${s.type === 'PICKUP' ? '📦 Pickup' : '🚀 Drop'} #${s.stop_sequence}: ${s.area}`,
+                                color: s.type === 'PICKUP' ? '#F39800' : (idx === activeBatch.stops.length - 1 ? '#E11D48' : '#2563EB'),
+                                popup: `<b>Stop #${s.stop_sequence} (${s.type})</b><br/>${s.book_title}<br/>Area: <b>${s.area}</b><br/>${s.address}<br/><i>${s.step_note || ''}</i>`
+                              }))
+                            ];
+
+                            const center = activeBatch.stops?.[0]?.longitude && activeBatch.stops?.[0]?.latitude
+                              ? [activeBatch.stops[0].longitude, activeBatch.stops[0].latitude]
+                              : [hubLng, hubLat];
+
+                            return (
+                              <TomTomMap
+                                center={center}
+                                zoom={12}
+                                markers={markers}
+                                height="340px"
+                                title={`Corridor Route Map: ${activeBatch.area_name} (Assigned Driver: ${assignedDriver ? `${assignedDriver.firstName} ${assignedDriver.lastName || ''}` : 'Pending Assignment'})`}
+                              />
+                            );
+                          })()}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+
+                {/* All Destinations Mode */}
+                {ordersMapMode === 'all' && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between text-xs text-slate-400">
+                      <span>Plotted customer delivery locations across Ahmedabad from real orders:</span>
+                      <span className="font-mono text-white">{ordersList.length} destinations</span>
+                    </div>
+                    {(() => {
+                      const hubLng = hubConfig.longitude || 72.5524;
+                      const hubLat = hubConfig.latitude || 23.0373;
+                      const orderMarkers = [
+                        {
+                          lng: hubLng,
+                          lat: hubLat,
+                          label: '🏢 Shop Hub (Navrangpura Origin)',
+                          color: '#0B444C',
+                          popup: '<b>FINDBOOKS Central Hub</b><br/>Navrangpura'
+                        },
+                        ...ordersList.map((o, idx) => {
+                          const addr = o.delivery_address_id;
+                          const lng = addr?.longitude || (hubLng + ((idx % 3) - 1) * 0.02);
+                          const lat = addr?.latitude || (hubLat + ((idx % 2) ? 0.02 : -0.015));
+                          return {
+                            lng,
+                            lat,
+                            label: `📦 Order #${o.order_number} (${o.order_status})`,
+                            color: o.order_status === 'DELIVERED' ? '#10B981' : '#F39800',
+                            popup: `<b>Order #${o.order_number}</b><br/>Buyer: ${o.buyer_id?.firstName || 'Customer'}<br/>Total: ₹${o.total_amount}<br/>Status: ${o.order_status}`
+                          };
+                        })
+                      ];
+                      return (
+                        <TomTomMap
+                          center={[hubLng, hubLat]}
+                          zoom={12}
+                          markers={orderMarkers}
+                          height="340px"
+                          title="All Customer Delivery Locations across Ahmedabad"
+                        />
+                      );
+                    })()}
+                  </div>
+                )}
+              </div>
+            )}
 
             {ordersList.length === 0 ? (
               <div className="py-16 text-center text-slate-400 text-xs bg-slate-50 rounded-2xl border border-slate-200">
@@ -1227,6 +1498,7 @@ export default function AdminDashboardPage() {
                       <th className="py-3 px-3">BUYER</th>
                       <th className="py-3 px-3">ITEMS</th>
                       <th className="py-3 px-3">DATE</th>
+                      <th className="py-3 px-3">AI ROUTE / DRIVER</th>
                       <th className="py-3 px-3">STATUS</th>
                       <th className="py-3 px-3">TOTAL</th>
                       <th className="py-3 px-3 text-right">CHANGE STATUS</th>
@@ -1238,43 +1510,87 @@ export default function AdminDashboardPage() {
                         o.order_number?.toLowerCase().includes(searchQuery.toLowerCase()) ||
                         o.buyer_id?.firstName?.toLowerCase().includes(searchQuery.toLowerCase())
                       )
-                      .map((o) => (
-                        <tr key={o._id} className="hover:bg-slate-50 transition">
-                          <td className="py-3.5 px-3 font-mono font-bold text-[#142534]">{o.order_number}</td>
-                          <td className="px-3 font-semibold text-slate-900">
-                            {o.buyer_id?.firstName ? `${o.buyer_id.firstName} ${o.buyer_id.lastName || ''}` : 'Customer'}
-                            <div className="text-[10px] text-slate-400">{o.buyer_id?.email || ''}</div>
-                          </td>
-                          <td className="px-3 text-slate-600">{o.items?.length || 1} book(s)</td>
-                          <td className="px-3 text-slate-500">{new Date(o.createdAt).toLocaleDateString()}</td>
-                          <td className="px-3">
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                              o.order_status === 'DELIVERED' ? 'bg-emerald-100 text-emerald-700' :
-                              o.order_status === 'CANCELLED' ? 'bg-rose-100 text-rose-700' :
-                              o.order_status === 'PLACED' ? 'bg-amber-100 text-amber-700' :
-                              'bg-sky-100 text-sky-700'
-                            }`}>
-                              {o.order_status}
-                            </span>
-                          </td>
-                          <td className="px-3 font-black text-slate-900">₹{o.total_amount}</td>
-                          <td className="px-3 text-right">
-                            <select
-                              value={o.order_status}
-                              onChange={(e) => handleUpdateOrderStatus(o._id, e.target.value)}
-                              className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold py-1 px-2 rounded-lg border border-slate-200 cursor-pointer"
-                            >
-                              <option value="PLACED">PLACED</option>
-                              <option value="CONFIRMED">CONFIRMED</option>
-                              <option value="DISPATCHED">DISPATCHED</option>
-                              <option value="OUT_FOR_DELIVERY">OUT FOR DELIVERY</option>
-                              <option value="DELIVERED">DELIVERED</option>
-                              <option value="CANCELLED">CANCELLED</option>
-                              <option value="RETURNED">RETURNED</option>
-                            </select>
-                          </td>
-                        </tr>
-                      ))}
+                      .map((o) => {
+                        // Check if order belongs to any AI corridor batch
+                        const matchedBatch = aiBatches.find(b => 
+                          b.stops?.some(s => s.order_number === o.order_number || String(s.order_id) === String(o._id))
+                        );
+                        const assignedDriverId = matchedBatch ? selectedDriverForBatch[matchedBatch.batch_id] : null;
+                        const assignedDriver = assignedDriverId ? usersList.find(u => u._id === assignedDriverId) : null;
+
+                        return (
+                          <tr key={o._id} className="hover:bg-slate-50 transition">
+                            <td className="py-3.5 px-3 font-mono font-bold text-[#142534]">{o.order_number}</td>
+                            <td className="px-3 font-semibold text-slate-900">
+                              {o.buyer_id?.firstName ? `${o.buyer_id.firstName} ${o.buyer_id.lastName || ''}` : 'Customer'}
+                              <div className="text-[10px] text-slate-400">{o.buyer_id?.email || ''}</div>
+                            </td>
+                            <td className="px-3 text-slate-600">{o.items?.length || 1} book(s)</td>
+                            <td className="px-3 text-slate-500">{new Date(o.createdAt).toLocaleDateString()}</td>
+                            
+                            {/* AI Route / Driver Column */}
+                            <td className="px-3">
+                              {matchedBatch ? (
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                                      🧭 {matchedBatch.batch_id}
+                                    </span>
+                                    <button
+                                      onClick={() => {
+                                        setSelectedBatchForMap(matchedBatch.batch_id);
+                                        setOrdersMapMode('corridor');
+                                        setShowOrdersMap(true);
+                                      }}
+                                      className="text-[9px] font-bold text-teal-700 hover:text-teal-900 underline cursor-pointer"
+                                    >
+                                      View Map
+                                    </button>
+                                  </div>
+                                  <div className="text-[10px] text-slate-500">
+                                    {assignedDriver ? (
+                                      <span className="text-emerald-700 font-bold">🚴 {assignedDriver.firstName}</span>
+                                    ) : (
+                                      <span className="text-amber-600 italic">Driver unassigned</span>
+                                    )}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-[10px] font-medium text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md">
+                                  📍 Ready for Run
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="px-3">
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                o.order_status === 'DELIVERED' ? 'bg-emerald-100 text-emerald-700' :
+                                o.order_status === 'CANCELLED' ? 'bg-rose-100 text-rose-700' :
+                                o.order_status === 'PLACED' ? 'bg-amber-100 text-amber-700' :
+                                'bg-sky-100 text-sky-700'
+                              }`}>
+                                {o.order_status}
+                              </span>
+                            </td>
+                            <td className="px-3 font-black text-slate-900">₹{o.total_amount}</td>
+                            <td className="px-3 text-right">
+                              <select
+                                value={o.order_status}
+                                onChange={(e) => handleUpdateOrderStatus(o._id, e.target.value)}
+                                className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold py-1 px-2 rounded-lg border border-slate-200 cursor-pointer"
+                              >
+                                <option value="PLACED">PLACED</option>
+                                <option value="CONFIRMED">CONFIRMED</option>
+                                <option value="DISPATCHED">DISPATCHED</option>
+                                <option value="OUT_FOR_DELIVERY">OUT FOR DELIVERY</option>
+                                <option value="DELIVERED">DELIVERED</option>
+                                <option value="CANCELLED">CANCELLED</option>
+                                <option value="RETURNED">RETURNED</option>
+                              </select>
+                            </td>
+                          </tr>
+                        );
+                      })}
                   </tbody>
                 </table>
               </div>
@@ -1295,7 +1611,7 @@ export default function AdminDashboardPage() {
                 className="px-4 py-2 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>+ Add New Book</span>
+                <span> Add New Book</span>
               </button>
             </div>
 
@@ -1712,10 +2028,10 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* ================= TAB 7: DELIVERY & AI 5KM HYPERLOCAL BATCHING ================= */}
+        {/* ================= TAB 7: DELIVERY & AI ROADWAY CORRIDOR BATCHING ================= */}
         {activeTab === 'delivery' && (
           <div className="space-y-6">
-            {/* AI 5KM Hyperlocal Batch Clusters Section */}
+            {/* AI Roadway Corridor Batching Section */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-3">
                 <div>
@@ -1723,11 +2039,11 @@ export default function AdminDashboardPage() {
                     <span className="w-2.5 h-2.5 rounded-full bg-teal-500 animate-pulse"></span>
                     <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-teal-600" />
-                      AI 5km Hyperlocal Batch Clusters
+                      AI Roadway Corridor Batch Clusters
                     </h3>
                   </div>
                   <p className="text-xs text-slate-500 pt-0.5">
-                    AI groups multiple seller collections (pickups) &amp; buyer deliveries (drops) within 5km radius into a single loop trip to minimize fuel and time.
+                    AI automatically identifies the farthest order destination (anchor) across Ahmedabad and merges all roadside pickups &amp; drops along the transit corridor into an optimized driver loop.
                   </p>
                 </div>
 
@@ -1736,9 +2052,132 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
+              {/* Interactive TomTom Corridor Map for Batches & Assigned Drivers */}
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                      <h4 className="font-extrabold text-sm text-white flex items-center gap-2">
+                        <MapPin className="w-4 h-4 text-[#F39800]" />
+                        AI Corridor Logistics &amp; Grouped Driver Route Map
+                      </h4>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Visualizes grouped collection (pickup) &amp; delivery stops along the roadway corridor from Navrangpura Hub to the farthest destination.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-start sm:self-auto">
+                    <button
+                      onClick={() => setShowCorridorMap(!showCorridorMap)}
+                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 transition cursor-pointer flex items-center gap-1.5"
+                    >
+                      <MapPin className="w-3 h-3 text-[#F39800]" />
+                      <span>{showCorridorMap ? 'Hide Route Map' : 'Show Route Map'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {showCorridorMap && (
+                  <div className="space-y-3">
+                    {/* Corridor Batch Switcher Pills */}
+                    {aiBatches.length > 0 && (
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+                        <span className="text-[11px] font-bold text-slate-400 shrink-0">Select Corridor:</span>
+                        {aiBatches.map((b) => {
+                          const isSelected = (selectedBatchForMap || aiBatches[0]?.batch_id) === b.batch_id;
+                          return (
+                            <button
+                              key={b.batch_id}
+                              onClick={() => setSelectedBatchForMap(b.batch_id)}
+                              className={`px-3 py-1.5 rounded-xl font-bold transition text-xs shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                                isSelected
+                                  ? 'bg-[#F39800] text-slate-950 shadow-md font-black'
+                                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
+                              }`}
+                            >
+                              <span>{b.batch_id}</span>
+                              <span className="text-[10px] opacity-80">&middot; {b.stops?.length} Stops ({b.area_name?.split('(')[0] || 'Corridor'})</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Active Corridor Driver & Anchor Summary Strip */}
+                    {(() => {
+                      const activeBatch = aiBatches.find(b => b.batch_id === (selectedBatchForMap || aiBatches[0]?.batch_id)) || aiBatches[0];
+                      if (!activeBatch) return null;
+                      const assignedDriverId = selectedDriverForBatch[activeBatch.batch_id];
+                      const assignedDriver = assignedDriverId 
+                        ? usersList.find(u => u._id === assignedDriverId)
+                        : usersList.find(u => u.role === 'DELIVERY');
+
+                      return (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-slate-800/80 p-3 rounded-xl border border-slate-700/80 text-xs">
+                          <div>
+                            <span className="text-[10px] font-bold text-slate-400 block uppercase">ACTIVE CORRIDOR</span>
+                            <span className="font-extrabold text-white truncate block">{activeBatch.area_name}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-bold text-slate-400 block uppercase">FARTHEST ANCHOR POINT</span>
+                            <span className="font-bold text-amber-400 block truncate">{activeBatch.farthest_anchor || 'Terminal Point'}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-bold text-slate-400 block uppercase">ASSIGNED DRIVER FLEET</span>
+                            <span className="font-bold text-emerald-400 block truncate">
+                              🚴 {assignedDriver ? `${assignedDriver.firstName} ${assignedDriver.lastName || ''} (${assignedDriver.phone || 'Ready'})` : 'Driver Unassigned'}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Interactive TomTom Map Component */}
+                    {(() => {
+                      const activeBatch = aiBatches.find(b => b.batch_id === (selectedBatchForMap || aiBatches[0]?.batch_id)) || aiBatches[0];
+                      const hubLng = hubConfig.longitude || 72.5524;
+                      const hubLat = hubConfig.latitude || 23.0373;
+                      
+                      const markers = [
+                        {
+                          lng: hubLng,
+                          lat: hubLat,
+                          label: '🏢 FINDBOOKS Hub (Navrangpura Origin)',
+                          color: '#0B444C',
+                          popup: `<b>FINDBOOKS Central Hub</b><br/>${hubConfig.formatted_address || 'Navrangpura, Ahmedabad'}`
+                        },
+                        ...(activeBatch?.stops || []).map((s, idx) => ({
+                          lng: s.longitude,
+                          lat: s.latitude,
+                          label: `${s.type === 'PICKUP' ? '📦 Pickup' : '🚀 Drop'} #${s.stop_sequence}: ${s.area}`,
+                          color: s.type === 'PICKUP' ? '#F39800' : (idx === activeBatch.stops.length - 1 ? '#E11D48' : '#2563EB'),
+                          popup: `<b>Stop #${s.stop_sequence} (${s.type})</b><br/>${s.book_title}<br/>Area: <b>${s.area}</b><br/>${s.address}<br/><i>${s.step_note || ''}</i>`
+                        }))
+                      ];
+
+                      const center = activeBatch?.stops?.[0]?.longitude && activeBatch?.stops?.[0]?.latitude
+                        ? [activeBatch.stops[0].longitude, activeBatch.stops[0].latitude]
+                        : [hubLng, hubLat];
+
+                      return (
+                        <TomTomMap
+                          center={center}
+                          zoom={12}
+                          markers={markers}
+                          height="360px"
+                          title={`Corridor Route Map: ${activeBatch?.area_name || 'Grouped Run'}`}
+                        />
+                      );
+                    })()}
+                  </div>
+                )}
+              </div>
+
               {aiBatches.length === 0 ? (
                 <div className="py-8 text-center text-slate-400 text-xs italic">
-                  No active 5km clusters pending today.
+                  No active corridor runs pending today.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1746,18 +2185,29 @@ export default function AdminDashboardPage() {
                     <div key={batch.batch_id} className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 space-y-3.5 hover:border-slate-300 transition">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-xs font-black text-slate-900">{batch.batch_id}</span>
                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                               batch.status === 'ASSIGNED' ? 'bg-emerald-100 text-emerald-800' : 'bg-teal-100 text-teal-800'
                             }`}>
-                              {batch.status === 'ASSIGNED' ? '✓ Assigned' : '✨ AI Suggested'}
+                              {batch.status === 'ASSIGNED' ? '✓ Assigned' : '✨ AI Corridor Batch'}
                             </span>
+                            {batch.corridor_direction && (
+                              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                                🧭 {batch.corridor_direction}
+                              </span>
+                            )}
                           </div>
-                          <h4 className="text-xs font-extrabold text-[#0B393E] pt-0.5">{batch.area_name}</h4>
+                          <h4 className="text-xs font-extrabold text-[#0B393E] pt-1">{batch.area_name}</h4>
+                          {batch.farthest_anchor && (
+                            <div className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 pt-0.5">
+                              <span className="text-amber-600">🎯 Farthest Anchor:</span>
+                              <span className="underline decoration-amber-400">{batch.farthest_anchor}</span>
+                            </div>
+                          )}
                         </div>
 
-                        <div className="text-right">
+                        <div className="text-right shrink-0">
                           <span className="text-xs font-black text-slate-900 block">{batch.total_distance_km} km loop</span>
                           <span className="text-[10px] text-slate-500 font-medium">~{batch.estimated_duration_mins} mins</span>
                         </div>
@@ -1765,10 +2215,15 @@ export default function AdminDashboardPage() {
 
                       {/* AI Efficiency Badge */}
                       <div className="bg-teal-50/80 border border-teal-200/70 rounded-xl p-2.5 text-[11px] text-teal-900 space-y-1">
-                        <div className="font-bold flex items-center gap-1.5">
+                        <div className="font-bold flex items-center gap-1.5 flex-wrap">
                           <span>📦 {batch.pickups_count} Pickups (Sellers)</span>
                           <span>&middot;</span>
                           <span>🚀 {batch.drops_count} Drops (Buyers)</span>
+                          {batch.roadside_merged_stops && (
+                            <span className="text-[10px] text-teal-700 font-normal">
+                              &middot; Merged Along Highway: {batch.roadside_merged_stops.join(', ')}
+                            </span>
+                          )}
                         </div>
                         <p className="text-[10px] text-teal-800/90 leading-relaxed">{batch.ai_recommendation}</p>
                       </div>
@@ -1776,25 +2231,34 @@ export default function AdminDashboardPage() {
                       {/* Stops Sequence */}
                       <div className="space-y-1.5 pt-1">
                         <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">
-                          Optimized Multi-Stop Route:
+                          Optimized Roadside Corridor Stops (Origin: Navrangpura Hub):
                         </span>
-                        <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                        <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
                           {batch.stops?.map((stop, sIdx) => (
-                            <div key={sIdx} className="flex items-center justify-between text-[11px] bg-white border border-slate-200/80 rounded-lg p-2">
-                              <div className="flex items-center gap-2">
-                                <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-black flex items-center justify-center">
+                            <div key={sIdx} className="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] bg-white border border-slate-200/80 rounded-lg p-2 gap-1">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-black flex items-center justify-center shrink-0">
                                   {stop.stop_sequence || sIdx + 1}
                                 </span>
-                                <span className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase ${
+                                <span className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase shrink-0 ${
                                   stop.type === 'PICKUP' ? 'bg-amber-100 text-amber-900' : 'bg-blue-100 text-blue-900'
                                 }`}>
                                   {stop.type}
                                 </span>
-                                <span className="font-bold text-slate-800 truncate max-w-[140px] sm:max-w-[200px]">
+                                <span className="font-bold text-slate-800 truncate">
                                   {stop.book_title || stop.contact_name}
                                 </span>
                               </div>
-                              <span className="text-[10px] text-slate-500 truncate max-w-[100px]">{stop.address}</span>
+                              <div className="flex items-center gap-2 text-[10px] text-slate-500 pl-7 sm:pl-0 shrink-0">
+                                <span className="font-medium text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">
+                                  📍 {stop.area}
+                                </span>
+                                {stop.step_note && (
+                                  <span className="text-[9px] font-mono text-teal-700 hidden md:inline">
+                                    {stop.step_note}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -2734,8 +3198,8 @@ export default function AdminDashboardPage() {
 
       {/* ================= CREATE / EDIT BOOK (WITH FILTER MAPPINGS) MODAL ================= */}
       {isBookModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-6 my-8 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-4 pt-16 sm:pt-20 pb-12 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-6 my-2 sm:my-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-[#F39800]/15 text-[#F39800] flex items-center justify-center">
@@ -2787,7 +3251,14 @@ export default function AdminDashboardPage() {
                   <select
                     required
                     value={bookFormData.category_id}
-                    onChange={(e) => setBookFormData({ ...bookFormData, category_id: e.target.value })}
+                    onChange={(e) => {
+                      const newCatId = e.target.value;
+                      setBookFormData({
+                        ...bookFormData,
+                        category_id: newCatId,
+                        subcategory_id: ''
+                      });
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
                   >
                     <option value="">Select Category</option>
@@ -2802,32 +3273,53 @@ export default function AdminDashboardPage() {
                   </select>
                 </div>
 
+                {/* Subcategory selection based on selected Category */}
                 <div className="space-y-1.5">
-                  <label className="font-bold text-slate-700">Book Type *</label>
-                  <select
-                    value={bookFormData.book_type || 'reseller'}
-                    onChange={(e) => setBookFormData({ ...bookFormData, book_type: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
-                  >
-                    <option value="reseller">Reseller Listing (Single Unit, Auto-deleted on sale)</option>
-                    <option value="new">Brand New (Multiple Units with Stock)</option>
-                  </select>
+                  <label className="font-bold text-slate-700">Subcategory *</label>
+                  {(() => {
+                    const selectedCatNode = categoryTree.find(c => String(c._id || c.id) === String(bookFormData.category_id))
+                      || categoryTree.find(c => {
+                        const pId = c.parent_id?._id || c.parent_id;
+                        return String(pId) === String(bookFormData.category_id) || String(c._id || c.id) === String(bookFormData.category_id);
+                      });
+                    const availableSubcategories = selectedCatNode?.subcategories || selectedCatNode?.groups || selectedCatNode?.filterGroups || [];
+
+                    return (
+                      <select
+                        value={bookFormData.subcategory_id || ''}
+                        onChange={(e) => setBookFormData({ ...bookFormData, subcategory_id: e.target.value })}
+                        disabled={!bookFormData.category_id}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <option value="">
+                          {!bookFormData.category_id
+                            ? 'Select Category First'
+                            : availableSubcategories.length === 0
+                              ? 'No Subcategories Available'
+                              : 'Select Subcategory'}
+                        </option>
+                        {availableSubcategories.map((sub) => (
+                          <option key={sub._id || sub.id} value={sub._id || sub.id}>
+                            {sub.name}
+                          </option>
+                        ))}
+                      </select>
+                    );
+                  })()}
                 </div>
 
-                {bookFormData.book_type === 'new' && (
-                  <div className="space-y-1.5">
-                    <label className="font-bold text-slate-700">Stock Inventory Units (New Books) *</label>
-                    <input
-                      type="number"
-                      min="0"
-                      required
-                      placeholder="e.g. 25"
-                      value={bookFormData.stock ?? 10}
-                      onChange={(e) => setBookFormData({ ...bookFormData, stock: Number(e.target.value) })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
-                    />
-                  </div>
-                )}
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700">Stock Inventory Units *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    placeholder="e.g. 10"
+                    value={bookFormData.stock ?? 10}
+                    onChange={(e) => setBookFormData({ ...bookFormData, stock: Number(e.target.value) })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  />
+                </div>
 
                 <div className="space-y-1.5">
                   <label className="font-bold text-slate-700">Inventory Status *</label>
@@ -2868,88 +3360,152 @@ export default function AdminDashboardPage() {
                   />
                 </div>
 
+                {/* Description Input */}
                 <div className="space-y-1.5 sm:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <label className="font-bold text-slate-700">Book Cover Image</label>
-                    <label className="text-xs bg-[#0B444C] text-white font-bold px-3 py-1 rounded-lg cursor-pointer hover:bg-[#08343A] transition flex items-center gap-1.5">
-                      <span>☁ Upload to Cloudinary</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          try {
-                            showToast('Compressing and uploading image...', 'teal');
-                            const compressed = await new Promise((resolve, reject) => {
-                              const reader = new FileReader();
-                              reader.onload = (ev) => {
-                                const img = new Image();
-                                img.onload = () => {
-                                  let { width, height } = img;
-                                  const maxDim = 1200;
-                                  if (width > maxDim || height > maxDim) {
-                                    if (width > height) {
-                                      height = Math.round((height * maxDim) / width);
-                                      width = maxDim;
-                                    } else {
-                                      width = Math.round((width * maxDim) / height);
-                                      height = maxDim;
-                                    }
-                                  }
-                                  const canvas = document.createElement('canvas');
-                                  canvas.width = width;
-                                  canvas.height = height;
-                                  const ctx = canvas.getContext('2d');
-                                  ctx.drawImage(img, 0, 0, width, height);
-                                  resolve(canvas.toDataURL('image/jpeg', 0.82));
-                                };
-                                img.onerror = () => resolve(ev.target.result);
-                                img.src = ev.target.result;
-                              };
-                              reader.onerror = reject;
-                              reader.readAsDataURL(file);
-                            });
-
-                            const res = await fetch('http://localhost:5000/api/upload/image', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ image: compressed, folder: 'findbooks/books' })
-                            });
-                            const data = await res.json();
-                            if (data.success && data.data?.secure_url) {
-                              setBookFormData(prev => ({ ...prev, image_front_url: data.data.secure_url }));
-                              showToast('Cloudinary image uploaded successfully!', 'teal');
-                            } else {
-                              setBookFormData(prev => ({ ...prev, image_front_url: compressed }));
-                              showToast(data.message || 'Image attached locally (compressed)', 'orange');
-                            }
-                          } catch (err) {
-                            showToast('Failed to process image', 'orange');
-                          }
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <input
-                    type="url"
-                    placeholder="https://... or click 'Upload to Cloudinary' above"
-                    value={bookFormData.image_front_url}
-                    onChange={(e) => setBookFormData({ ...bookFormData, image_front_url: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium"
+                  <label className="font-bold text-slate-700 flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-[#0B444C]" />
+                      Book Description
+                    </span>
+                    <span className="text-[11px] text-slate-400 font-normal">
+                      Overview, edition details, or syllabus highlights
+                    </span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder="Enter book description, edition details, key topics, or syllabus highlights..."
+                    value={bookFormData.description || ''}
+                    onChange={(e) => setBookFormData({ ...bookFormData, description: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-slate-50 text-slate-900 font-medium text-xs leading-relaxed resize-y"
                   />
-                  {bookFormData.image_front_url && (
-                    <div className="flex items-center gap-2 pt-1 text-[11px] text-slate-500">
-                      <img
-                        src={bookFormData.image_front_url}
-                        alt="Cover Preview"
-                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                        className="w-8 h-10 object-cover rounded border"
-                      />
-                      <span className="truncate max-w-sm">{bookFormData.image_front_url}</span>
-                    </div>
-                  )}
+                </div>
+
+                {/* Book Cover Image File Upload Control */}
+                <div className="space-y-2 sm:col-span-2">
+                  <label className="font-bold text-slate-700 flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-1.5">
+                      <BookOpen className="w-3.5 h-3.5 text-[#0B444C]" />
+                      Book Cover Image
+                    </span>
+                    {bookFormData.image_front_url && (
+                      <span className="text-[10px] text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                        ✓ Image Attached
+                      </span>
+                    )}
+                  </label>
+
+                  {/* Drag/Click File Upload Zone */}
+                  <div className="relative border-2 border-dashed border-slate-300 hover:border-[#0B444C] bg-slate-50/70 hover:bg-slate-50 transition rounded-2xl p-4 text-center group cursor-pointer">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          showToast('Compressing and uploading image...', 'teal');
+                          const compressed = await new Promise((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = (ev) => {
+                              const img = new window.Image();
+                              img.onload = () => {
+                                let { width, height } = img;
+                                const maxDim = 1200;
+                                if (width > maxDim || height > maxDim) {
+                                  if (width > height) {
+                                    height = Math.round((height * maxDim) / width);
+                                    width = maxDim;
+                                  } else {
+                                    width = Math.round((width * maxDim) / height);
+                                    height = maxDim;
+                                  }
+                                }
+                                const canvas = document.createElement('canvas');
+                                canvas.width = width;
+                                canvas.height = height;
+                                const ctx = canvas.getContext('2d');
+                                ctx.drawImage(img, 0, 0, width, height);
+                                resolve(canvas.toDataURL('image/jpeg', 0.82));
+                              };
+                              img.onerror = () => resolve(ev.target.result);
+                              img.src = ev.target.result;
+                            };
+                            reader.onerror = reject;
+                            reader.readAsDataURL(file);
+                          });
+
+                          const res = await fetch('http://localhost:5000/api/upload/image', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ image: compressed, folder: 'findbooks/books' })
+                          });
+                          const data = await res.json();
+                          if (data.success && data.data?.secure_url) {
+                            setBookFormData(prev => ({ ...prev, image_front_url: data.data.secure_url }));
+                            showToast('Cover image uploaded successfully to Cloudinary!', 'teal');
+                          } else {
+                            setBookFormData(prev => ({ ...prev, image_front_url: compressed }));
+                            showToast('Cover image attached locally (compressed)', 'teal');
+                          }
+                        } catch (err) {
+                          showToast('Failed to upload image', 'orange');
+                        }
+                      }}
+                    />
+
+                    {bookFormData.image_front_url ? (
+                      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-2 bg-white rounded-xl border border-slate-200 shadow-xs relative z-20">
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={bookFormData.image_front_url}
+                            alt="Cover Preview"
+                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                            className="w-12 h-16 object-cover rounded-lg border border-slate-200 shadow-xs"
+                          />
+                          <div className="text-left space-y-0.5">
+                            <span className="text-xs font-bold text-slate-800 block">Cover Image Attached</span>
+                            <span className="text-[10px] text-slate-400 block truncate max-w-xs">{bookFormData.image_front_url}</span>
+                            <span className="text-[10px] text-teal-700 font-semibold">Click or drop here to replace file</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            setBookFormData(prev => ({ ...prev, image_front_url: '' }));
+                          }}
+                          className="px-2.5 py-1 text-xs text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg font-bold flex items-center gap-1 cursor-pointer transition shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Remove
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center justify-center py-4 space-y-2 pointer-events-none">
+                        <div className="w-10 h-10 rounded-full bg-[#0B444C]/10 text-[#0B444C] flex items-center justify-center group-hover:scale-105 transition-transform">
+                          <UploadCloud className="w-5 h-5" />
+                        </div>
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-slate-800">
+                            <span className="text-[#0B444C] underline">Click to choose image file</span> or drag &amp; drop
+                          </p>
+                          <p className="text-[11px] text-slate-400">JPG, PNG, WEBP (Auto-optimized to Cloudinary)</p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Fallback image URL input */}
+                  <div className="pt-1">
+                    <input
+                      type="url"
+                      placeholder="Or enter image URL directly: https://..."
+                      value={bookFormData.image_front_url}
+                      onChange={(e) => setBookFormData({ ...bookFormData, image_front_url: e.target.value })}
+                      className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:border-[#0B444C] focus:outline-none bg-white text-slate-700 font-mono"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -2976,8 +3532,12 @@ export default function AdminDashboardPage() {
                       const pId = c.parent_id?._id || c.parent_id;
                       return String(pId) === String(bookFormData.category_id) || String(c._id || c.id) === String(bookFormData.category_id);
                     });
-                  const subcategoriesList = selectedCategoryNode?.subcategories || selectedCategoryNode?.groups || [];
-                  if (!selectedCategoryNode || subcategoriesList.length === 0) {
+                  const allSubcategories = selectedCategoryNode?.subcategories || selectedCategoryNode?.groups || [];
+                  const subcategoriesList = bookFormData.subcategory_id
+                    ? allSubcategories.filter(g => String(g._id || g.id) === String(bookFormData.subcategory_id))
+                    : allSubcategories;
+
+                  if (!selectedCategoryNode || allSubcategories.length === 0) {
                     return (
                       <p className="text-[11px] text-slate-400 italic py-2">
                         {bookFormData.category_id

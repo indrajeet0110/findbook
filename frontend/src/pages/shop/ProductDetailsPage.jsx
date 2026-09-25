@@ -14,7 +14,7 @@ import { cachedFetch } from '../../utils/cache';
 import { ProductDetailsSkeleton } from '../../components/skeletons';
 
 export default function ProductDetailsPage() {
-  const { showToast, addToCart } = useApp();
+  const { showToast, addToCart, user } = useApp();
   const navigate = useNavigate();
   const { id } = useParams();
 
@@ -93,12 +93,24 @@ export default function ProductDetailsPage() {
   ].filter(img => Boolean(img.url));
 
   const handleAddToCart = () => {
-    addToCart(book);
-    setIsAdded(true);
-    setTimeout(() => setIsAdded(false), 2000);
+    if (!user) {
+      showToast('Please <strong>sign in</strong> to add items to your cart', 'orange');
+      navigate('/auth', { state: { from: { pathname: window.location.pathname } } });
+      return;
+    }
+    const success = addToCart(book);
+    if (success !== false) {
+      setIsAdded(true);
+      setTimeout(() => setIsAdded(false), 2000);
+    }
   };
 
   const handleBuyNow = () => {
+    if (!user) {
+      showToast('Please <strong>sign in</strong> to purchase books', 'orange');
+      navigate('/auth', { state: { from: { pathname: window.location.pathname } } });
+      return;
+    }
     addToCart(book);
     showToast('Redirecting to <strong>Checkout</strong>', 'teal');
     navigate('/checkout');
@@ -421,12 +433,18 @@ export default function ProductDetailsPage() {
               <div className="p-5 text-xs text-slate-600 leading-relaxed">
                 {activeTab === 'description' && (
                   <div className="space-y-3">
-                    <p>
-                      Official curriculum edition of <strong className="text-slate-900">{book?.title}</strong> for students and competitive exam aspirants.
-                    </p>
-                    <p>
-                      Listed directly on FINDBOOKS as a verified <strong className="uppercase">{bookTag}</strong> edition. All listed books undergo doorstep inspection before final customer handover.
-                    </p>
+                    {book?.description ? (
+                      <p className="whitespace-pre-line text-slate-700 leading-relaxed font-normal">{book.description}</p>
+                    ) : (
+                      <>
+                        <p>
+                          Official curriculum edition of <strong className="text-slate-900">{book?.title}</strong> for students and competitive exam aspirants.
+                        </p>
+                        <p>
+                          Listed directly on FINDBOOKS as a verified <strong className="uppercase">{bookTag}</strong> edition. All listed books undergo doorstep inspection before final customer handover.
+                        </p>
+                      </>
+                    )}
                   </div>
                 )}
 

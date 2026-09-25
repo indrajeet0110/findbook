@@ -16,6 +16,13 @@ export default function Header({ searchPlaceholder = "Search books by title, aut
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [showMobileSearch, setShowMobileSearch] = useState(false);
 
+  // Sync searchVal with URL query param
+  useEffect(() => {
+    const q = new URLSearchParams(location.search).get('search');
+    if (q) setSearchVal(q);
+    else if (!location.search.includes('search=')) setSearchVal('');
+  }, [location.search]);
+
   // Close drawer on route change
   useEffect(() => {
     setIsDrawerOpen(false);

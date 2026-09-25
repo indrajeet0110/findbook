@@ -73,8 +73,12 @@ export default function TomTomMap({
         });
 
         // Add standard navigation controls if requested
-        if (window.tt.NavigationControl) {
-          map.addControl(new window.tt.NavigationControl(), 'bottom-right');
+        if (typeof window.tt.NavigationControl === 'function') {
+          try {
+            map.addControl(new window.tt.NavigationControl(), 'bottom-right');
+          } catch (ctrlErr) {
+            console.warn('TomTom NavigationControl skipped:', ctrlErr);
+          }
         }
 
         // Add markers

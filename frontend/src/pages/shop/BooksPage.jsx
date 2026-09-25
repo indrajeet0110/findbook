@@ -12,6 +12,75 @@ import {
 import { cachedFetch } from '../../utils/cache';
 import { BookCardSkeleton } from '../../components/skeletons';
 
+// Natural Language AI Search Query Parser
+export const parseAiSearchQuery = (queryStr) => {
+  if (!queryStr || typeof queryStr !== 'string') {
+    return { tokens: [], maxPrice: null, minPrice: null, bookType: null, condition: null, original: '' };
+  }
+
+  const raw = queryStr.trim();
+  let maxPrice = null;
+  let minPrice = null;
+  let bookType = null;
+  let condition = null;
+
+  // 1. Detect Max Price Intent (e.g. "under 400 Rupees", "under 400", "below 300", "<= 500", "within 400", "upto 400", "budget 400", "400 rs under", "less than 400")
+  const maxMatch = raw.match(/(?:under|below|less than|within|upto|up to|budget|<=|<)\s*(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?/i) ||
+                   raw.match(/(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?\s*(?:under|below|budget|less|tak|ke\s*andar)/i);
+  if (maxMatch) {
+    maxPrice = Number(maxMatch[1]);
+  }
+
+  // 2. Detect Min Price Intent (e.g. "above 200", "over 300", ">= 200", "> 200", "more than 200")
+  const minMatch = raw.match(/(?:above|over|more than|>=|>)\s*(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?/i) ||
+                   raw.match(/(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?\s*(?:above|over|more\s*than|se\s*jyada)/i);
+  if (minMatch) {
+    minPrice = Number(minMatch[1]);
+  }
+
+  // 3. Detect Book Type (Reseller vs New)
+  if (/\b(?:second\s*hand|resell|reseller|used|old|pre-owned)\b/i.test(raw)) {
+    bookType = 'reseller';
+  } else if (/\b(?:brand\s*new|fresh|new)\b/i.test(raw) && !/\b(?:new york|newton)\b/i.test(raw)) {
+    bookType = 'new';
+  }
+
+  // 4. Detect Condition Intent
+  if (/\blike\s*new\b/i.test(raw)) condition = 'Like New';
+  else if (/\bgood\b/i.test(raw)) condition = 'Good';
+  else if (/\bfair\b/i.test(raw)) condition = 'Fair';
+
+  // 5. Clean price clauses, book type intents, currency markers, and noise words to extract keywords
+  let cleaned = raw
+    .replace(/(?:under|below|less than|within|upto|up to|above|over|more than|budget|<=|>=|<|>)\s*(?:rs\.?|inr|₹)?\s*\d+(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?/gi, ' ')
+    .replace(/(?:rs\.?|inr|₹)?\s*\d+(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?\s*(?:under|below|budget|less|tak|ke\s*andar|above|over)/gi, ' ')
+    .replace(/\b(?:second\s*hand|resell|reseller|used|pre-owned|brand\s*new)\b/gi, ' ')
+    .replace(/\b(?:book|books|edition|textbook|guide|manual|volume|vol|copy|copies)\b/gi, ' ')
+    .replace(/\b(?:buy|find|show|give|me|search|get|i|want|need|looking|for|please|any|some)\b/gi, ' ')
+    .replace(/\b(?:rupee|rupees|rs|inr|bucks|price|cost|budget|rate)\b/gi, ' ');
+
+  // 6. Split into keyword tokens & remove common grammatical stopwords and currency words
+  const stopWords = new Set([
+    'a', 'an', 'the', 'in', 'on', 'at', 'by', 'with', 'to', 'from', 'of', 'and', 'or', 'is', 'are', 'was', 'were', 'it', 'its',
+    'book', 'books', 'rupee', 'rupees', 'rs', 'inr', 'bucks', 'price', 'cost'
+  ]);
+
+  const tokens = cleaned
+    .toLowerCase()
+    .split(/[\s,+/\\-]+/)
+    .map(t => t.trim())
+    .filter(t => t.length > 0 && !stopWords.has(t));
+
+  return {
+    original: raw,
+    maxPrice,
+    minPrice,
+    bookType,
+    condition,
+    tokens
+  };
+};
+
 export default function BooksPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -38,7 +107,7 @@ export default function BooksPage() {
         setIsLoading(true);
         const [treeData, booksData] = await Promise.all([
           cachedFetch('http://localhost:5000/api/categories/tree', {}, { ttl: 600, tag: 'categories' }),
-          cachedFetch('http://localhost:5000/api/books', {}, { ttl: 180, tag: 'books' })
+          cachedFetch('http://localhost:5000/api/books', {}, { ttl: 30, tag: 'books', force: true })
         ]);
 
         if (treeData?.data) {
@@ -84,29 +153,102 @@ export default function BooksPage() {
     clearAllFilters();
   };
 
+
+
   const searchQuery = useMemo(() => {
     return new URLSearchParams(location.search).get('search')?.trim() || '';
   }, [location.search]);
 
-  // Filter books in real-time
+  // Extract parsed AI Search Intent
+  const aiSearchIntent = useMemo(() => {
+    if (!searchQuery) return null;
+    return parseAiSearchQuery(searchQuery);
+  }, [searchQuery]);
+
+  // Asynchronously synchronize with backend AI search endpoint to guarantee newly added books are fetched
+  useEffect(() => {
+    if (!searchQuery) return;
+    let isMounted = true;
+
+    async function syncBackendAiSearch() {
+      try {
+        const res = await fetch(`http://localhost:5000/api/books/ai-search?q=${encodeURIComponent(searchQuery)}`);
+        if (!res.ok) return;
+        const result = await res.json();
+        if (result?.data && Array.isArray(result.data) && isMounted) {
+          setBooks(prev => {
+            const existingIds = new Set(prev.map(b => String(b._id || b.id)));
+            const freshItems = result.data.filter(b => !existingIds.has(String(b._id || b.id)));
+            if (freshItems.length > 0) {
+              return [...prev, ...freshItems];
+            }
+            return prev;
+          });
+        }
+      } catch (err) {
+        console.warn('AI search backend sync skipped:', err);
+      }
+    }
+
+    syncBackendAiSearch();
+    return () => { isMounted = false; };
+  }, [searchQuery]);
+
+  // Filter books in real-time with AI Natural Language intent parsing & tokenized matching
   const filteredBooks = useMemo(() => {
     let list = books.filter(book => {
-      // Search query filter (matches title, author, condition)
-      if (searchQuery) {
-        const q = searchQuery.toLowerCase();
-        const titleMatch = (book.title || '').toLowerCase().includes(q);
-        const authorMatch = (book.author_or_publisher || book.author || '').toLowerCase().includes(q);
-        const condMatch = (book.condition || '').toLowerCase().includes(q);
-        if (!titleMatch && !authorMatch && !condMatch) return false;
+      // 0. AI Natural Language Search Intent (Tokens, Price, Type, Condition)
+      if (searchQuery && aiSearchIntent) {
+        const { tokens, maxPrice, minPrice, bookType, condition } = aiSearchIntent;
+        const bPrice = Number(book.expected_price ?? book.price ?? 0);
+
+        // Check query price constraints (e.g. "under 400")
+        if (maxPrice !== null && bPrice > maxPrice) return false;
+        if (minPrice !== null && bPrice < minPrice) return false;
+
+        // Check query book_type constraint (e.g. "reseller" vs "new")
+        if (bookType) {
+          const bType = (book.book_type || 'reseller').toLowerCase();
+          if (bType !== bookType.toLowerCase()) return false;
+        }
+
+        // Check query condition constraint (e.g. "like new")
+        if (condition) {
+          const bCond = (book.condition || '').toLowerCase();
+          if (!bCond.includes(condition.toLowerCase())) return false;
+        }
+
+        // Check keyword tokens across title, author, description, category, and subcategory
+        if (tokens.length > 0) {
+          const bTitle = (book.title || '').toLowerCase();
+          const bAuthor = (book.author_or_publisher || book.author || '').toLowerCase();
+          const bDesc = (book.description || '').toLowerCase();
+          const bCat = (book.category_id?.name || book.category || '').toLowerCase();
+          const bSubcat = (book.subcategory || '').toLowerCase();
+          const rawSearchText = `${bTitle} ${bAuthor} ${bDesc} ${bCat} ${bSubcat}`;
+          // Normalize hyphens, en-dashes, em-dashes, slashes so "Object–Oriented" matches "object" and "oriented"
+          const normalizedSearchText = rawSearchText.replace(/[-–—_./\\]/g, ' ');
+          const fullSearchText = `${rawSearchText} ${normalizedSearchText}`;
+
+          // Every token must match the searchable text
+          const allTokensMatch = tokens.every(token => {
+            if (token === 'c++') {
+              return fullSearchText.includes('c++') || fullSearchText.includes('cpp');
+            }
+            return fullSearchText.includes(token);
+          });
+
+          if (!allTokensMatch) return false;
+        }
       }
 
-      // 0. Book condition / type filter ('new' vs 'reseller')
+      // 1. Book condition / type filter ('new' vs 'reseller')
       if (selectedBookType !== 'ALL') {
         const bType = (book.book_type || 'reseller').toLowerCase();
         if (bType !== selectedBookType.toLowerCase()) return false;
       }
 
-      // 1. Category Filter (Matches direct category OR any child subcategories)
+      // 2. Category Filter (Matches direct category OR any child subcategories)
       if (selectedCategoryId !== 'ALL') {
         const bookCatId = String(book.category_id?._id || book.category_id || '');
         if (bookCatId !== String(selectedCategoryId)) {
@@ -124,7 +266,7 @@ export default function BooksPage() {
         }
       }
 
-      // 2. Filter Options (FilterGroup / FilterOption / BookFilterMapping)
+      // 3. Filter Options (FilterGroup / FilterOption / BookFilterMapping)
       if (selectedFilterOptionIds.length > 0) {
         const bOptIds = (book.filter_option_ids || []).map(id => id.toString());
         const bMappingOptIds = (book.mappings || []).map(m => {
@@ -136,8 +278,8 @@ export default function BooksPage() {
         if (!hasMatch) return false;
       }
 
-      // 3. Price Filter
-      const price = Number(book.expected_price || book.price || 0);
+      // 4. Sidebar Price Slider Filter
+      const price = Number(book.expected_price ?? book.price ?? 0);
       if (price > maxPriceFilter) return false;
 
       return true;
@@ -154,10 +296,20 @@ export default function BooksPage() {
         const discB = ((b.original_price || b.price) - (b.expected_price || b.price)) / (b.original_price || 1);
         return discB - discA;
       });
+    } else if (searchQuery && aiSearchIntent?.tokens?.length > 0) {
+      // Relevance sort for search results: books matching tokens in title rank highest
+      const tokens = aiSearchIntent.tokens;
+      list.sort((a, b) => {
+        const aTitle = (a.title || '').toLowerCase();
+        const bTitle = (b.title || '').toLowerCase();
+        const aScore = tokens.reduce((acc, t) => acc + (aTitle.includes(t) ? 2 : 0), 0);
+        const bScore = tokens.reduce((acc, t) => acc + (bTitle.includes(t) ? 2 : 0), 0);
+        return bScore - aScore;
+      });
     }
 
     return list;
-  }, [books, selectedBookType, selectedCategoryId, selectedFilterOptionIds, maxPriceFilter, sortBy]);
+  }, [books, searchQuery, aiSearchIntent, selectedBookType, selectedCategoryId, selectedFilterOptionIds, maxPriceFilter, sortBy]);
 
   const hierarchicalCategories = useMemo(() => {
     if (!categoryTree || categoryTree.length === 0) return [];
@@ -500,19 +652,64 @@ export default function BooksPage() {
 
           {/* AI Search Query Banner */}
           {searchQuery && (
-            <div className="bg-teal-50/80 border border-teal-200/90 rounded-2xl px-4 py-2.5 flex items-center justify-between text-xs text-[#0B444C] shadow-xs">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-teal-600 animate-pulse shrink-0" />
-                <span>
-                  AI Smart Search: results matching <strong className="font-bold underline decoration-teal-400">"{searchQuery}"</strong> ({filteredBooks.length} books found)
-                </span>
+            <div className="bg-gradient-to-r from-teal-50 via-cyan-50/50 to-emerald-50 border border-teal-200/90 rounded-2xl p-3.5 sm:p-4 text-xs text-[#0B444C] shadow-xs space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-teal-600/10 flex items-center justify-center text-teal-700 shrink-0">
+                    <Sparkles className="w-4 h-4 text-teal-600 animate-pulse" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-slate-800 text-xs sm:text-sm flex items-center gap-2">
+                      <span>AI Smart Search</span>
+                      <span className="text-[11px] font-semibold bg-teal-100/80 text-teal-800 px-2 py-0.5 rounded-full border border-teal-200">
+                        {filteredBooks.length} {filteredBooks.length === 1 ? 'book found' : 'books found'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Query: <strong className="text-slate-800 underline decoration-teal-400">"{searchQuery}"</strong>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => navigate('/books')}
+                  className="inline-flex items-center gap-1 text-xs text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 font-bold px-3 py-1.5 rounded-xl border border-rose-200 cursor-pointer transition"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Clear Search
+                </button>
               </div>
-              <button
-                onClick={() => navigate('/books')}
-                className="text-xs text-teal-700 hover:text-teal-900 font-bold underline cursor-pointer ml-3 shrink-0"
-              >
-                Clear Search
-              </button>
+
+              {/* Detected Intent Badges */}
+              {aiSearchIntent && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
+                  <span className="text-slate-500 font-semibold mr-1">Extracted Intent:</span>
+                  {aiSearchIntent.tokens.length > 0 && (
+                    <span className="inline-flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-teal-200 text-teal-900 font-semibold shadow-2xs">
+                      🔍 Keywords: <span className="underline decoration-teal-400">{aiSearchIntent.tokens.join(', ')}</span>
+                    </span>
+                  )}
+                  {aiSearchIntent.maxPrice !== null && (
+                    <span className="inline-flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-emerald-200 text-emerald-800 font-bold shadow-2xs">
+                      🏷️ Max Price: ≤ ₹{aiSearchIntent.maxPrice}
+                    </span>
+                  )}
+                  {aiSearchIntent.minPrice !== null && (
+                    <span className="inline-flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-blue-200 text-blue-800 font-bold shadow-2xs">
+                      🏷️ Min Price: ≥ ₹{aiSearchIntent.minPrice}
+                    </span>
+                  )}
+                  {aiSearchIntent.bookType && (
+                    <span className="inline-flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-amber-200 text-amber-900 font-semibold shadow-2xs capitalize">
+                      📦 Type: {aiSearchIntent.bookType === 'reseller' ? 'Pre-owned / Resell' : 'Brand New'}
+                    </span>
+                  )}
+                  {aiSearchIntent.condition && (
+                    <span className="inline-flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-purple-200 text-purple-900 font-semibold shadow-2xs">
+                      ✨ Condition: {aiSearchIntent.condition}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

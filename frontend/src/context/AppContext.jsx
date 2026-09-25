@@ -31,67 +31,13 @@ const deleteCookie = (name) => {
 export function AppProvider({ children }) {
   const [toast, setToast] = useState(null);
   const [layoutMode, setLayoutMode] = useState('grid');
-  
-  // Real dynamic cart stored in localStorage (no dummy initial items)
-  const [cart, setCart] = useState(() => {
-    try {
-      const saved = localStorage.getItem('findbooks_cart');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
-    }
-  });
 
-  const cartCount = cart.reduce((sum, item) => sum + (item.qty || 1), 0);
-
-  // Sync cart to localStorage whenever it changes
-  useEffect(() => {
-    localStorage.setItem('findbooks_cart', JSON.stringify(cart));
-  }, [cart]);
-
-  // Cart Helper Operations
-  const addToCart = (book) => {
-    if (!book) return;
-    setCart(prev => {
-      const bookId = book._id || book.id;
-      const existing = prev.find(item => (item._id || item.id) === bookId);
-      if (existing) {
-        return prev.map(item => 
-          (item._id || item.id) === bookId ? { ...item, qty: (item.qty || 1) + 1 } : item
-        );
-      }
-      return [...prev, {
-        _id: bookId,
-        id: bookId,
-        title: book.title || 'Book',
-        price: Number(book.expected_price || book.price || 0),
-        origPrice: Number(book.original_price || book.orig || book.price || 0),
-        book_type: book.book_type || 'reseller',
-        seller: book.seller_id?.firstName ? `${book.seller_id.firstName} ${book.seller_id.lastName || ''}`.trim() : 'Verified Seller',
-        coverBg: book.color || 'bg-teal-800',
-        qty: 1
-      }];
-    });
-    showToast(`Added <strong>${book.title || 'Book'}</strong> to Cart`, 'teal');
-  };
-
-  const removeFromCart = (bookId) => {
-    setCart(prev => prev.filter(item => (item._id || item.id) !== bookId));
-  };
-
-  const updateCartQty = (bookId, qty) => {
-    if (qty <= 0) {
-      removeFromCart(bookId);
-      return;
-    }
-    setCart(prev => prev.map(item => 
-      (item._id || item.id) === bookId ? { ...item, qty } : item
-    ));
-  };
-
-  const clearCart = () => {
-    setCart([]);
-  };
+  const showToast = useCallback((message, type = 'teal') => {
+    setToast({ message, type });
+    setTimeout(() => {
+      setToast(null);
+    }, 3200);
+  }, []);
 
   // Auth State - strictly requires token and valid FINDBOOKS role ('user' | 'admin' | 'deliveryboy')
   const [user, setUser] = useState(() => {
@@ -120,6 +66,34 @@ export function AppProvider({ children }) {
 
   const [accessToken, setAccessToken] = useState(() => getCookie('accessToken') || getCookie('token') || localStorage.getItem('accessToken') || null);
   const [refreshToken, setRefreshToken] = useState(() => getCookie('refreshToken') || localStorage.getItem('refreshToken') || null);
+
+  const logout = useCallback(() => {
+    const currentRefreshToken = refreshToken || getCookie('refreshToken');
+    if (currentRefreshToken) {
+      fetch('http://localhost:5000/api/auth/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: currentRefreshToken })
+      }).catch(() => {});
+    }
+
+    setUser(null);
+    setAccessToken(null);
+    setRefreshToken(null);
+
+    deleteCookie('accessToken');
+    deleteCookie('refreshToken');
+    deleteCookie('token');
+
+    localStorage.removeItem('user');
+    localStorage.removeItem('findbooks_user');
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('refreshToken');
+    localStorage.removeItem('token');
+    sessionStorage.removeItem('findbooks_admin_opened');
+
+    showToast('You have been logged out.', 'orange');
+  }, [refreshToken, showToast]);
 
   // Helper to refresh access token automatically
   const refreshSession = useCallback(async () => {
@@ -154,13 +128,205 @@ export function AppProvider({ children }) {
       logout();
       return null;
     }
-  }, [refreshToken]);
+  }, [refreshToken, logout]);
+
+  // Helper for per-user separate cart storage key (ensures each user has an isolated cart)
+  const getCartStorageKey = useCallback((u) => {
+    const uId = u?._id || u?.id;
+    return uId ? `findbooks_cart_${uId}` : null;
+  }, []);
+
+  // Dynamic cart scoped strictly to the authenticated user
+  const [cart, setCart] = useState(() => {
+    try {
+      const key = user?._id || user?.id ? `findbooks_cart_${user._id || user.id}` : null;
+      if (!key) return [];
+      const saved = localStorage.getItem(key);
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+
+  const cartCount = cart.reduce((sum, item) => sum + (item.qty || 1), 0);
+
+  // Sync cart to the user's isolated localStorage slot
+  useEffect(() => {
+    const key = getCartStorageKey(user);
+    if (key) {
+      localStorage.setItem(key, JSON.stringify(cart));
+    }
+  }, [cart, user, getCartStorageKey]);
+
+  // When user switches or logs in, load that user's separate cart and sync with MongoDB /api/cart
+  useEffect(() => {
+    const key = getCartStorageKey(user);
+    if (!key) {
+      setCart([]);
+      return;
+    }
+
+    // 1. Instant local load
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved) {
+        setCart(JSON.parse(saved));
+      } else {
+        setCart([]);
+      }
+    } catch (e) {
+      setCart([]);
+    }
+
+    // 2. Server synchronization from user's unified Cart document in MongoDB
+    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    if (token) {
+      fetch('http://localhost:5000/api/cart', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      })
+      .then(res => res.ok ? res.json() : null)
+      .then(result => {
+        if (result?.data?.items && Array.isArray(result.data.items)) {
+          const remoteCart = result.data.items.map(item => {
+            const b = item.book_id || {};
+            const bookId = String(b._id || b.id || item.book_id);
+            return {
+              _id: bookId,
+              id: bookId,
+              title: b.title || 'Book',
+              price: Number(item.price ?? b.expected_price ?? b.price ?? 0),
+              origPrice: Number(b.original_price ?? item.price ?? 0),
+              book_type: b.book_type || 'reseller',
+              seller: b.seller_id?.firstName ? `${b.seller_id.firstName} ${b.seller_id.lastName || ''}`.trim() : 'Verified Seller',
+              coverBg: b.color || 'bg-teal-800',
+              image_front_url: b.image_front_url || '',
+              qty: Number(item.qty || 1)
+            };
+          });
+          setCart(remoteCart);
+        }
+      })
+      .catch(err => {
+        console.warn('Backend cart sync skipped:', err);
+      });
+    }
+  }, [user?._id || user?.id, accessToken, getCartStorageKey]);
+
+  // Cart Helper Operations with Strict Authentication Checks
+  const addToCart = (book) => {
+    if (!book) return false;
+
+    // 1. Strict Authentication Check: Block unauthenticated users
+    if (!user) {
+      showToast('Please <strong>sign in</strong> to add items to your cart', 'orange');
+      if (typeof window !== 'undefined') {
+        const currentPath = window.location.pathname + window.location.search;
+        window.location.href = `/auth?redirect=${encodeURIComponent(currentPath)}`;
+      }
+      return false;
+    }
+
+    const bookId = String(book._id || book.id);
+    const itemPrice = Number(book.expected_price ?? book.price ?? 0);
+    const origPrice = Number(book.original_price ?? book.orig ?? itemPrice);
+
+    // 2. Add or increment book inside user's single cart array
+    setCart(prev => {
+      const existing = prev.find(item => String(item._id || item.id) === bookId);
+      if (existing) {
+        return prev.map(item => 
+          String(item._id || item.id) === bookId ? { ...item, qty: (item.qty || 1) + 1 } : item
+        );
+      }
+      return [...prev, {
+        _id: bookId,
+        id: bookId,
+        title: book.title || 'Book',
+        price: itemPrice,
+        origPrice,
+        book_type: book.book_type || 'reseller',
+        seller: book.seller_id?.firstName ? `${book.seller_id.firstName} ${book.seller_id.lastName || ''}`.trim() : 'Verified Seller',
+        coverBg: book.color || 'bg-teal-800',
+        image_front_url: book.image_front_url || '',
+        qty: 1
+      }];
+    });
+
+    showToast(`Added <strong>${book.title || 'Book'}</strong> to Cart`, 'teal');
+
+    // 3. Sync to user's unified cart document in MongoDB
+    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    if (token) {
+      fetch('http://localhost:5000/api/cart', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          book_id: bookId,
+          qty: 1,
+          price: itemPrice
+        })
+      }).catch(e => console.warn('Failed to sync added cart item with server:', e));
+    }
+
+    return true;
+  };
+
+  const removeFromCart = (bookId) => {
+    setCart(prev => prev.filter(item => String(item._id || item.id) !== String(bookId)));
+
+    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    if (token) {
+      fetch(`http://localhost:5000/api/cart/${bookId}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      }).catch(e => console.warn('Failed to sync removed cart item with server:', e));
+    }
+  };
+
+  const updateCartQty = (bookId, qty) => {
+    if (qty <= 0) {
+      removeFromCart(bookId);
+      return;
+    }
+    setCart(prev => prev.map(item => 
+      String(item._id || item.id) === String(bookId) ? { ...item, qty } : item
+    ));
+
+    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    if (token) {
+      fetch(`http://localhost:5000/api/cart/${bookId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ qty })
+      }).catch(e => console.warn('Failed to sync updated cart qty with server:', e));
+    }
+  };
+
+  const clearCart = () => {
+    setCart([]);
+    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    if (token) {
+      fetch('http://localhost:5000/api/cart', {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      }).catch(e => console.warn('Failed to clear cart on server:', e));
+    }
+  };
 
   // Synchronize authentic profile strictly from MongoDB database
   useEffect(() => {
     const tokenToUse = accessToken || getCookie('accessToken') || getCookie('token');
     if (!tokenToUse) {
-      // If no token exists, user is strictly not logged in (Guest)
       setUser(null);
       localStorage.removeItem('user');
       localStorage.removeItem('findbooks_user');
@@ -195,19 +361,17 @@ export function AppProvider({ children }) {
           localStorage.setItem('findbooks_user', JSON.stringify(profile));
           localStorage.setItem('user', JSON.stringify(profile));
         } else {
-          // If user does not exist in database, wipe state
           setUser(null);
           localStorage.removeItem('user');
           localStorage.removeItem('findbooks_user');
         }
       })
       .catch(() => {
-        // In case database is unreachable and no valid token verified
         setUser(null);
         localStorage.removeItem('user');
         localStorage.removeItem('findbooks_user');
       });
-  }, [accessToken, refreshSession]);
+  }, [accessToken, refreshSession, logout]);
 
   // Real unread notifications count from MongoDB
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
@@ -261,43 +425,10 @@ export function AppProvider({ children }) {
     showToast(`Welcome back, ${displayName}! (Role: ${(finalUserData.role || 'user').toUpperCase()})`, 'teal');
   };
 
-  const logout = () => {
-    const currentRefreshToken = refreshToken || getCookie('refreshToken');
-    if (currentRefreshToken) {
-      fetch('http://localhost:5000/api/auth/logout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: currentRefreshToken })
-      }).catch(() => {});
-    }
-
-    setUser(null);
-    setAccessToken(null);
-    setRefreshToken(null);
-
-    deleteCookie('accessToken');
-    deleteCookie('refreshToken');
-    deleteCookie('token');
-
-    localStorage.removeItem('user');
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('token');
-    sessionStorage.removeItem('findbooks_admin_opened');
-
-    showToast('You have been logged out.', 'orange');
-  };
-
   // Active Catalog Filters
   const [activeFilters, setActiveFilters] = useState({});
   const [paymentMethod, setPaymentMethod] = useState('upi');
 
-  const showToast = (message, type = 'teal') => {
-    setToast({ message, type });
-    setTimeout(() => {
-      setToast(null);
-    }, 3200);
-  };
 
   const removeFilter = (filterKey) => {
     setActiveFilters((prev) => {
