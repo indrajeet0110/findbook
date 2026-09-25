@@ -20,7 +20,7 @@ router.put('/address', updateHubAddress);
 router.post('/geocode/reverse', reverseGeocodeTomTom);
 router.post('/calculate-distance', calculateDistance);
 
-// AI 5km Hyperlocal Multi-Stop Batching Endpoints
+// AI Roadway Corridor Multi-Stop Batching Endpoints
 router.get('/ai-batches', getAiBatches);
 router.post('/assign-batch', assignBatch);
 

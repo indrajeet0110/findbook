@@ -30,6 +30,7 @@ import deliveryRoutes from './routes/delivery.js';
 import uploadRoutes from './routes/upload.js';
 import mapRoutes from './routes/map.js';
 import hubRoutes from './routes/hub.js';
+import cartRoutes from './routes/cart.js';
 
 // Connect to MongoDB
 connectDB();
@@ -70,6 +71,7 @@ app.use('/api/delivery', deliveryRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/map', mapRoutes);
 app.use('/api/hub', hubRoutes);
+app.use('/api/cart', cartRoutes);
 
 // 404 Route Handler for undefined endpoints
 app.use((req, res, next) => {

@@ -65,49 +65,17 @@ const bookSchema = new mongoose.Schema({
     },
     min: 0
   },
-
-  // Backward compatibility fields for UI catalog cards
-  author: {
-    type: String
-  },
-  price: {
-    type: Number
-  },
-  orig: {
-    type: Number
+  description: {
+    type: String,
+    trim: true,
+    default: ''
   },
   rating: {
     type: String,
     default: '0.0★'
-  },
-  reviews: {
-    type: String,
-    default: '0'
-  },
-  review: {
-    type: String,
-    default: ''
-  },
-  color: {
-    type: String,
-    default: 'bg-slate-700'
-  },
-  disc: {
-    type: String
   }
 }, {
   timestamps: true
-});
-
-// Pre-save middleware to keep alias fields synced
-bookSchema.pre('save', function (next) {
-  if (this.author_or_publisher && !this.author) this.author = this.author_or_publisher;
-  if (this.author && !this.author_or_publisher) this.author_or_publisher = this.author;
-  if (this.expected_price != null && this.price == null) this.price = this.expected_price;
-  if (this.price != null && this.expected_price == null) this.expected_price = this.price;
-  if (this.original_price != null && this.orig == null) this.orig = this.original_price;
-  if (this.orig != null && this.original_price == null) this.original_price = this.orig;
-  if (typeof next === 'function') next();
 });
 
 export default mongoose.model('Book', bookSchema);

@@ -18,6 +18,127 @@ function calculateHaversineKm(lat1, lon1, lat2, lon2) {
   return Number((straightLine * 1.25).toFixed(1)); // 1.25 multiplier for road curvature
 }
 
+// Calculate Initial Bearing in Degrees (0° to 360°)
+function calculateBearing(lat1, lon1, lat2, lon2) {
+  const phi1 = lat1 * Math.PI / 180;
+  const phi2 = lat2 * Math.PI / 180;
+  const deltaLambda = (lon2 - lon1) * Math.PI / 180;
+  const y = Math.sin(deltaLambda) * Math.cos(phi2);
+  const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(deltaLambda);
+  const theta = Math.atan2(y, x);
+  return (theta * 180 / Math.PI + 360) % 360;
+}
+
+// Calculate Cross-Track Distance (Perpendicular Roadside Deviation in KM from Corridor Vector)
+function calculateCrossTrackDistanceKm(hubLat, hubLon, anchorLat, anchorLon, stopLat, stopLon) {
+  const R = 6371;
+  const d13 = calculateHaversineKm(hubLat, hubLon, stopLat, stopLon) / 1.25;
+  const brg12 = calculateBearing(hubLat, hubLon, anchorLat, anchorLon) * Math.PI / 180;
+  const brg13 = calculateBearing(hubLat, hubLon, stopLat, stopLon) * Math.PI / 180;
+  const dxt = Math.asin(Math.sin(d13 / R) * Math.sin(brg13 - brg12)) * R;
+  return Math.abs(dxt);
+}
+
+// Calculate Along-Track Distance (Projected Distance in KM from Hub along the Corridor)
+function calculateAlongTrackDistanceKm(hubLat, hubLon, anchorLat, anchorLon, stopLat, stopLon) {
+  const R = 6371;
+  const d13 = calculateHaversineKm(hubLat, hubLon, stopLat, stopLon) / 1.25;
+  const dxt = calculateCrossTrackDistanceKm(hubLat, hubLon, anchorLat, anchorLon, stopLat, stopLon);
+  const cosDat = Math.cos(d13 / R) / Math.cos(dxt / R);
+  const clamped = Math.max(-1, Math.min(1, cosDat));
+  const dat = Math.acos(clamped) * R;
+  return isNaN(dat) ? d13 : dat;
+}
+
+// Reference Coordinates for Ahmedabad Neighborhoods (Fallback when GPS is not supplied in order)
+const AHMEDABAD_AREAS = {
+  // Central Hub Origin
+  'navrangpura': { lat: 23.0373, lon: 72.5524, name: 'Navrangpura' },
+  'university': { lat: 23.0380, lon: 72.5480, name: 'Gujarat University' },
+  'c.g. road': { lat: 23.0290, lon: 72.5560, name: 'C.G. Road' },
+  'cg road': { lat: 23.0290, lon: 72.5560, name: 'C.G. Road' },
+  'panjrapole': { lat: 23.0260, lon: 72.5420, name: 'Panjrapole' },
+  'ellisbridge': { lat: 23.0210, lon: 72.5710, name: 'Ellisbridge' },
+  'ashram road': { lat: 23.0340, lon: 72.5710, name: 'Ashram Road' },
+  'paldi': { lat: 23.0120, lon: 72.5620, name: 'Paldi' },
+
+  // North Axis
+  'naranpura': { lat: 23.0560, lon: 72.5510, name: 'Naranpura' },
+  'akhbarnagar': { lat: 23.0640, lon: 72.5530, name: 'Akhbarnagar' },
+  'wadaj': { lat: 23.0600, lon: 72.5680, name: 'Wadaj' },
+  'ranip': { lat: 23.0780, lon: 72.5660, name: 'Ranip' },
+  'ghatlodiya': { lat: 23.0670, lon: 72.5350, name: 'Ghatlodiya' },
+  'chandlodiya': { lat: 23.0790, lon: 72.5410, name: 'Chandlodiya' },
+  'nirnay nagar': { lat: 23.0760, lon: 72.5500, name: 'Nirnay Nagar' },
+  'nirnaynagar': { lat: 23.0760, lon: 72.5500, name: 'Nirnay Nagar' },
+  'gota': { lat: 23.1030, lon: 72.5320, name: 'Gota' },
+  'chandkheda': { lat: 23.1110, lon: 72.5850, name: 'Chandkheda' },
+  'motera': { lat: 23.1020, lon: 72.5970, name: 'Motera' },
+  'sabarmati': { lat: 23.0830, lon: 72.5890, name: 'Sabarmati' },
+
+  // South / South-West Axis
+  'ambawadi': { lat: 23.0210, lon: 72.5410, name: 'Ambawadi' },
+  'polytechnic': { lat: 23.0240, lon: 72.5440, name: 'Polytechnic' },
+  'nehrunagar': { lat: 23.0180, lon: 72.5370, name: 'Nehrunagar' },
+  'satellite': { lat: 23.0270, lon: 72.5180, name: 'Satellite' },
+  'vastrapur': { lat: 23.0350, lon: 72.5280, name: 'Vastrapur' },
+  'bodakdev': { lat: 23.0390, lon: 72.5110, name: 'Bodakdev' },
+  'shyamal': { lat: 23.0130, lon: 72.5210, name: 'Shyamal' },
+  'jodhpur': { lat: 23.0180, lon: 72.5150, name: 'Jodhpur Cross Road' },
+  'anandnagar': { lat: 23.0120, lon: 72.5140, name: 'Anandnagar' },
+  'prahladnagar': { lat: 23.0070, lon: 72.5080, name: 'Prahladnagar' },
+  'prahlad nagar': { lat: 23.0070, lon: 72.5080, name: 'Prahladnagar' },
+  'vejalpur': { lat: 23.0040, lon: 72.5210, name: 'Vejalpur' },
+  'makarba': { lat: 22.9960, lon: 72.5020, name: 'Makarba' },
+  'sarkhej': { lat: 22.9850, lon: 72.4980, name: 'Sarkhej' },
+
+  // West Axis
+  'thaltej': { lat: 23.0530, lon: 72.5080, name: 'Thaltej' },
+  'sola': { lat: 23.0750, lon: 72.5180, name: 'Sola' },
+  'science city': { lat: 23.0790, lon: 72.5030, name: 'Science City' },
+  'bopal': { lat: 23.0330, lon: 72.4720, name: 'Bopal' },
+  'south bopal': { lat: 23.0210, lon: 72.4680, name: 'South Bopal' },
+  'shela': { lat: 23.0110, lon: 72.4550, name: 'Shela' },
+
+  // East Axis
+  'kankaria': { lat: 23.0060, lon: 72.5990, name: 'Kankaria' },
+  'maninagar': { lat: 22.9980, lon: 72.6020, name: 'Maninagar' },
+  'khokhra': { lat: 22.9990, lon: 72.6210, name: 'Khokhra' },
+  'bapunagar': { lat: 23.0420, lon: 72.6350, name: 'Bapunagar' },
+  'naroda': { lat: 23.0720, lon: 72.6580, name: 'Naroda' },
+  'nikol': { lat: 23.0490, lon: 72.6680, name: 'Nikol' },
+  'odhav': { lat: 23.0180, lon: 72.6640, name: 'Odhav' },
+  'vastral': { lat: 23.0010, lon: 72.6520, name: 'Vastral' }
+};
+
+// Resolves GPS coordinates for ANY order location dynamically across Ahmedabad city
+function resolveAreaCoords(addressObj, defaultName) {
+  // 1. If explicit GPS latitude & longitude are attached to the order / address, use them directly
+  if (addressObj?.latitude && addressObj?.longitude && Number(addressObj.latitude) !== 0) {
+    return {
+      lat: Number(addressObj.latitude),
+      lon: Number(addressObj.longitude),
+      area: addressObj.area || defaultName || 'Ahmedabad'
+    };
+  }
+
+  // 2. Fallback lookup for known reference locations across Ahmedabad
+  const fullText = `${addressObj?.area || ''} ${addressObj?.address || ''} ${defaultName || ''}`.toLowerCase();
+  for (const [key, val] of Object.entries(AHMEDABAD_AREAS)) {
+    if (fullText.includes(key)) {
+      return { lat: val.lat, lon: val.lon, area: val.name };
+    }
+  }
+
+  // 3. For any other neighborhood across Ahmedabad, compute location dynamically around the city boundary
+  const seed = (fullText.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) % 100) / 1000;
+  return { 
+    lat: 23.0373 + (seed * 0.04), 
+    lon: 72.5524 + (seed * 0.04), 
+    area: addressObj?.area || defaultName || 'Ahmedabad City' 
+  };
+}
+
 // @desc    Get Fixed Central Shop/Hub Address
 // @route   GET /api/hub/address
 export const getHubAddress = async (req, res) => {
@@ -241,7 +362,7 @@ export const calculateDistance = async (req, res) => {
   }
 };
 
-// @desc    AI 5km Hyperlocal Batch Clusters (Combines Pickups & Drops in single travel)
+// @desc    AI Roadway Corridor Batch Clusters (Merges roadside stops towards farthest anchor point)
 // @route   GET /api/hub/ai-batches
 export const getAiBatches = async (req, res) => {
   try {
@@ -258,198 +379,276 @@ export const getAiBatches = async (req, res) => {
       .sort({ createdAt: -1 })
       .lean();
 
-    // Default predefined student campus cluster locations within 5 km
-    const clustersMap = {
-      'Navrangpura & University Campus': {
-        centerLat: 23.0373,
-        centerLon: 72.5524,
-        stops: []
-      },
-      'Vastrapur & IIM Ahmedabad': {
-        centerLat: 23.0315,
-        centerLon: 72.5298,
-        stops: []
-      },
-      'Maninagar & Kankaria Hub': {
-        centerLat: 23.0039,
-        centerLon: 72.6015,
-        stops: []
-      }
-    };
+    const rawStops = [];
 
-    // If live orders exist, distribute them across clusters
     if (orders.length > 0) {
-      orders.forEach((order, idx) => {
+      orders.forEach((order) => {
         const addr = order.delivery_address_id;
-        const buyerName = order.buyer_id ? `${order.buyer_id.firstName} ${order.buyer_id.lastName || ''}`.trim() : 'Student Buyer';
+        const buyerName = order.buyer_id ? `${order.buyer_id.firstName} ${order.buyer_id.lastName || ''}`.trim() : 'Customer';
         const contactPhone = order.buyer_id?.phone || '+91 98765 00000';
+        const loc = resolveAreaCoords(addr, addr?.area || 'Navrangpura');
 
-        const stopLat = addr?.latitude || (hubLat + (idx % 2 === 0 ? 0.015 : -0.012));
-        const stopLon = addr?.longitude || (hubLon + (idx % 2 === 0 ? 0.018 : -0.015));
-        const stopArea = addr?.area || (idx % 2 === 0 ? 'Navrangpura' : 'Vastrapur');
-
-        // Alternate pickup and drop stops to simulate realistic multi-stop travel
-        const targetCluster = stopArea.toLowerCase().includes('vastrapur')
-          ? clustersMap['Vastrapur & IIM Ahmedabad']
-          : clustersMap['Navrangpura & University Campus'];
-
-        // Stop 1: Pickup from seller
-        targetCluster.stops.push({
-          stop_sequence: targetCluster.stops.length + 1,
-          type: 'PICKUP',
-          order_id: order._id,
-          order_number: order.order_number,
-          book_title: 'Engineering Textbook',
-          contact_name: 'Book Reseller',
-          contact_phone: '+91 98765 11111',
-          address: `Hostel Block ${String.fromCharCode(65 + (idx % 4))}, Campus Area`,
-          area: stopArea,
-          city: 'Ahmedabad',
-          pincode: addr?.pincode || '380009',
-          latitude: stopLat - 0.005,
-          longitude: stopLon - 0.005,
-          status: 'PENDING'
-        });
-
-        // Stop 2: Drop to buyer
-        targetCluster.stops.push({
-          stop_sequence: targetCluster.stops.length + 1,
-          type: 'DROP',
-          order_id: order._id,
-          order_number: order.order_number,
-          book_title: 'Engineering Textbook',
-          contact_name: buyerName,
-          contact_phone: contactPhone,
-          address: addr?.address || 'Room 204, Student Hall',
-          area: stopArea,
-          city: addr?.city || 'Ahmedabad',
-          pincode: addr?.pincode || '380009',
-          latitude: stopLat,
-          longitude: stopLon,
-          status: 'PENDING'
-        });
+        if (order.order_status === 'PLACED') {
+          // Seller book collection task
+          rawStops.push({
+            order_id: order._id,
+            order_number: order.order_number,
+            type: 'PICKUP',
+            book_title: 'Academic Textbook',
+            contact_name: 'Book Reseller',
+            contact_phone: '+91 98250 11111',
+            address: addr?.address || 'Campus Hostel Block A',
+            area: loc.area,
+            city: addr?.city || 'Ahmedabad',
+            pincode: addr?.pincode || '380009',
+            latitude: loc.lat,
+            longitude: loc.lon
+          });
+        } else {
+          // Buyer doorstep delivery task
+          rawStops.push({
+            order_id: order._id,
+            order_number: order.order_number,
+            type: 'DROP',
+            book_title: 'Academic Textbook',
+            contact_name: buyerName,
+            contact_phone: contactPhone,
+            address: addr?.address || 'Residential Address',
+            area: loc.area,
+            city: addr?.city || 'Ahmedabad',
+            pincode: addr?.pincode || '380009',
+            latitude: loc.lat,
+            longitude: loc.lon
+          });
+        }
       });
-    } else {
-      // Seed high-fidelity sample 5km clusters so admin sees live functionality
-      clustersMap['Navrangpura & University Campus'].stops = [
-        {
-          stop_sequence: 1,
-          type: 'PICKUP',
-          order_number: 'ORD-88214',
-          book_title: 'Higher Engineering Mathematics',
-          contact_name: 'Aman Patel (Seller)',
-          contact_phone: '+91 98250 12345',
-          address: 'LD College Hostel Block B',
-          area: 'Navrangpura',
-          city: 'Ahmedabad',
-          pincode: '380009',
-          status: 'PENDING'
-        },
-        {
-          stop_sequence: 2,
-          type: 'PICKUP',
-          order_number: 'ORD-91042',
-          book_title: 'Operating System Concepts',
-          contact_name: 'Priya Shah (Seller)',
-          contact_phone: '+91 97240 56789',
-          address: 'Gulbai Tekra, Near Post Office',
-          area: 'Navrangpura',
-          city: 'Ahmedabad',
-          pincode: '380009',
-          status: 'PENDING'
-        },
-        {
-          stop_sequence: 3,
-          type: 'DROP',
-          order_number: 'ORD-88214',
-          book_title: 'Higher Engineering Mathematics',
-          contact_name: 'Rohan Mehta (Buyer)',
-          contact_phone: '+91 98980 98765',
-          address: 'St. Xavier\'s College, Department of CS',
-          area: 'Navrangpura',
-          city: 'Ahmedabad',
-          pincode: '380009',
-          status: 'PENDING'
-        },
-        {
-          stop_sequence: 4,
-          type: 'DROP',
-          order_number: 'ORD-91042',
-          book_title: 'Operating System Concepts',
-          contact_name: 'Kavita Rao (Buyer)',
-          contact_phone: '+91 99090 43210',
-          address: 'Gujarat University Library Gate',
-          area: 'Navrangpura',
-          city: 'Ahmedabad',
-          pincode: '380009',
-          status: 'PENDING'
-        }
-      ];
-
-      clustersMap['Vastrapur & IIM Ahmedabad'].stops = [
-        {
-          stop_sequence: 1,
-          type: 'PICKUP',
-          order_number: 'ORD-72319',
-          book_title: 'The Da Vinci Code',
-          contact_name: 'Sameer Joshi (Seller)',
-          contact_phone: '+91 98251 77777',
-          address: 'Near Vastrapur Lake, Lakeview Apartments',
-          area: 'Vastrapur',
-          city: 'Ahmedabad',
-          pincode: '380015',
-          status: 'PENDING'
-        },
-        {
-          stop_sequence: 2,
-          type: 'DROP',
-          order_number: 'ORD-72319',
-          book_title: 'The Da Vinci Code',
-          contact_name: 'Ananya Verma (Buyer)',
-          contact_phone: '+91 99790 88888',
-          address: 'IIM New Campus Hostel 3',
-          area: 'Vastrapur',
-          city: 'Ahmedabad',
-          pincode: '380015',
-          status: 'PENDING'
-        }
-      ];
     }
 
-    // Format final batches
+    // If fewer than 4 live orders, provide high-fidelity sample corridor stops to demonstrate Gota vs Prahladnagar segregation
+    if (rawStops.length < 4) {
+      const sampleStops = [
+        // North Corridor Stops (Gota Axis)
+        {
+          order_number: 'ORD-88210',
+          type: 'PICKUP',
+          book_title: 'Engineering Mathematics (Vol 1)',
+          contact_name: 'Hardik Patel (Seller)',
+          contact_phone: '+91 98250 12345',
+          address: 'Near Sardar Patel Statue, Naranpura Cross Road',
+          area: 'Naranpura',
+          city: 'Ahmedabad',
+          pincode: '380013',
+          latitude: AHMEDABAD_AREAS['naranpura'].lat,
+          longitude: AHMEDABAD_AREAS['naranpura'].lon
+        },
+        {
+          order_number: 'ORD-88214',
+          type: 'DROP',
+          book_title: 'Data Structures and Algorithms in C++',
+          contact_name: 'Pooja Joshi (Buyer)',
+          contact_phone: '+91 98980 98765',
+          address: 'Shukan Residency, Near Chandlodiya Railway Station',
+          area: 'Chandlodiya',
+          city: 'Ahmedabad',
+          pincode: '380061',
+          latitude: AHMEDABAD_AREAS['chandlodiya'].lat,
+          longitude: AHMEDABAD_AREAS['chandlodiya'].lon
+        },
+        {
+          order_number: 'ORD-88220',
+          type: 'DROP',
+          book_title: 'Database System Concepts (Korth)',
+          contact_name: 'Aakash Verma (Buyer)',
+          contact_phone: '+91 99090 54321',
+          address: 'Silver Oak University Campus Gate, Gota',
+          area: 'Gota',
+          city: 'Ahmedabad',
+          pincode: '382481',
+          latitude: AHMEDABAD_AREAS['gota'].lat,
+          longitude: AHMEDABAD_AREAS['gota'].lon
+        },
+
+        // South-West Corridor Stops (Prahladnagar Axis)
+        {
+          order_number: 'ORD-91040',
+          type: 'PICKUP',
+          book_title: 'Operating System Principles',
+          contact_name: 'Mehul Trivedi (Seller)',
+          contact_phone: '+91 97240 56789',
+          address: 'Polytechnic Campus, Near Ambawadi Circle',
+          area: 'Ambawadi',
+          city: 'Ahmedabad',
+          pincode: '380006',
+          latitude: AHMEDABAD_AREAS['ambawadi'].lat,
+          longitude: AHMEDABAD_AREAS['ambawadi'].lon
+        },
+        {
+          order_number: 'ORD-91045',
+          type: 'DROP',
+          book_title: 'Artificial Intelligence - A Modern Approach',
+          contact_name: 'Neha Shah (Buyer)',
+          contact_phone: '+91 98241 22334',
+          address: 'Prernatirth Derasar Road, Satellite',
+          area: 'Satellite',
+          city: 'Ahmedabad',
+          pincode: '380015',
+          latitude: AHMEDABAD_AREAS['satellite'].lat,
+          longitude: AHMEDABAD_AREAS['satellite'].lon
+        },
+        {
+          order_number: 'ORD-91052',
+          type: 'DROP',
+          book_title: 'Computer Networks (Tanenbaum)',
+          contact_name: 'Rohan Shah (Buyer)',
+          contact_phone: '+91 99790 88776',
+          address: 'Titanium City Centre, 100 Feet Road, Prahladnagar',
+          area: 'Prahladnagar',
+          city: 'Ahmedabad',
+          pincode: '380015',
+          latitude: AHMEDABAD_AREAS['prahladnagar'].lat,
+          longitude: AHMEDABAD_AREAS['prahladnagar'].lon
+        }
+      ];
+
+      sampleStops.forEach(s => rawStops.push(s));
+    }
+
+    // Attach initial geospatial metrics relative to Navrangpura Hub
+    const stopsWithGeo = rawStops.map(s => {
+      const distFromHub = calculateHaversineKm(hubLat, hubLon, s.latitude, s.longitude);
+      const bearingFromHub = calculateBearing(hubLat, hubLon, s.latitude, s.longitude);
+      return {
+        ...s,
+        dist_from_hub: distFromHub,
+        bearing_from_hub: bearingFromHub,
+        status: 'PENDING'
+      };
+    });
+
+    // =========================================================================
+    // CORRIDOR ROADWAY BATCHING ALGORITHM:
+    // 1. In each directional sector, pick the stop with MAXIMUM distance from Hub (The Anchor).
+    // 2. Identify all intermediate stops whose bearing deviation is <= 40° AND cross-track deviation <= 3.5 km.
+    // 3. Sort stops along the corridor strictly in ascending order of along-track distance.
+    // 4. Opposing directions (e.g. Gota North vs Prahladnagar South-West) are strictly segregated!
+    // =========================================================================
+    let unassigned = [...stopsWithGeo];
     const batches = [];
     let bIndex = 1;
 
-    for (const [areaName, cluster] of Object.entries(clustersMap)) {
-      if (cluster.stops.length === 0) continue;
+    while (unassigned.length > 0) {
+      // Find the farthest stop in unassigned (Corridor Anchor Destination)
+      let farthestStop = unassigned[0];
+      let maxDist = farthestStop.dist_from_hub;
 
-      const totalStops = cluster.stops.length;
-      // Calculate realistic loop distance within 5km radius: ~0.8km - 1.2km per stop
-      const loopDistanceKm = Number((totalStops * 0.95 + 0.8).toFixed(1));
-      const estMinutes = Math.round(loopDistanceKm * 7 + totalStops * 5);
+      for (let i = 1; i < unassigned.length; i++) {
+        if (unassigned[i].dist_from_hub > maxDist) {
+          maxDist = unassigned[i].dist_from_hub;
+          farthestStop = unassigned[i];
+        }
+      }
+
+      const anchorLat = farthestStop.latitude;
+      const anchorLon = farthestStop.longitude;
+      const anchorBearing = farthestStop.bearing_from_hub;
+
+      // Classify cardinal direction of this corridor
+      let corridorDirection = 'NORTH';
+      if (anchorBearing >= 315 || anchorBearing < 45) corridorDirection = 'NORTH (SG Highway Transit Axis)';
+      else if (anchorBearing >= 45 && anchorBearing < 135) corridorDirection = 'EAST (Riverfront / Maninagar Axis)';
+      else if (anchorBearing >= 135 && anchorBearing < 225) corridorDirection = 'SOUTH-WEST (Prahladnagar / SG Highway Axis)';
+      else corridorDirection = 'WEST (Thaltej / Bopal Axis)';
+
+      // Filter stops that strictly lie along this transit corridor
+      const corridorStops = [];
+      const remaining = [];
+
+      for (const stop of unassigned) {
+        // Calculate bearing difference between anchor and candidate stop
+        let angleDiff = Math.abs(stop.bearing_from_hub - anchorBearing);
+        if (angleDiff > 180) angleDiff = 360 - angleDiff;
+
+        // Calculate cross-track (perpendicular) deviation from Hub -> Anchor line
+        const crossTrackKm = calculateCrossTrackDistanceKm(hubLat, hubLon, anchorLat, anchorLon, stop.latitude, stop.longitude);
+        const alongTrackKm = calculateAlongTrackDistanceKm(hubLat, hubLon, anchorLat, anchorLon, stop.latitude, stop.longitude);
+
+        // Strict corridor inclusion conditions:
+        // 1. Bearing angle within 42° of the corridor vector (prevents merging opposite directions)
+        // 2. Cross-track deviation <= 3.5 km (strictly on the roadside / adjacent neighborhood)
+        // 3. Along-track projection is positive and not beyond the anchor + 2 km
+        const isAlongCorridor = angleDiff <= 42 && crossTrackKm <= 3.5 && alongTrackKm >= 0 && alongTrackKm <= (maxDist + 2.0);
+
+        if (isAlongCorridor) {
+          corridorStops.push({
+            ...stop,
+            cross_track_km: Number(crossTrackKm.toFixed(1)),
+            along_track_km: Number(alongTrackKm.toFixed(1))
+          });
+        } else {
+          remaining.push(stop);
+        }
+      }
+
+      // Sort corridor stops strictly in ascending along-track order (from Hub towards Anchor)
+      corridorStops.sort((a, b) => a.along_track_km - b.along_track_km);
+
+      // Re-index stop sequence
+      const sequencedStops = corridorStops.map((s, idx) => ({
+        ...s,
+        stop_sequence: idx + 1,
+        step_note: idx === corridorStops.length - 1 
+          ? `Anchor Destination (${s.area}, ${s.dist_from_hub} km from Hub)` 
+          : `Roadside Merge Stop (${s.area}, ${s.along_track_km} km along corridor)`
+      }));
+
+      // Calculate round-trip road distance: Hub -> Stop 1 -> Stop 2 ... -> Anchor -> Hub
+      let loopDist = 0;
+      let prevLat = hubLat;
+      let prevLon = hubLon;
+
+      sequencedStops.forEach(s => {
+        loopDist += calculateHaversineKm(prevLat, prevLon, s.latitude, s.longitude);
+        prevLat = s.latitude;
+        prevLon = s.longitude;
+      });
+      // Return leg back to Navrangpura Hub
+      loopDist += calculateHaversineKm(prevLat, prevLon, hubLat, hubLon);
+      const totalKm = Number(loopDist.toFixed(1));
+      const estMinutes = Math.round(totalKm * 3.5 + sequencedStops.length * 6);
+
+      const roadsideAreas = sequencedStops.slice(0, -1).map(s => s.area);
+      const anchorArea = farthestStop.area;
 
       batches.push({
-        batch_id: `BATCH-AHD-0${bIndex}`,
-        area_name: areaName,
+        batch_id: `BATCH-CORR-0${bIndex}`,
+        corridor_direction: corridorDirection,
+        area_name: `${corridorDirection.split(' ')[0]} Corridor (Navrangpura ➔ ${sequencedStops.map(s => s.area).join(' ➔ ')})`,
+        farthest_anchor: `${anchorArea} (${farthestStop.dist_from_hub} km from Hub)`,
+        roadside_merged_stops: roadsideAreas.length > 0 ? roadsideAreas : ['Direct Corridor'],
         radius_km: 5,
-        total_stops: totalStops,
-        total_distance_km: loopDistanceKm,
+        total_stops: sequencedStops.length,
+        total_distance_km: totalKm,
         estimated_duration_mins: estMinutes,
-        pickups_count: cluster.stops.filter(s => s.type === 'PICKUP').length,
-        drops_count: cluster.stops.filter(s => s.type === 'DROP').length,
+        pickups_count: sequencedStops.filter(s => s.type === 'PICKUP').length,
+        drops_count: sequencedStops.filter(s => s.type === 'DROP').length,
         status: 'SUGGESTED',
-        stops: cluster.stops,
-        ai_recommendation: `Combines ${totalStops} collections & deliveries within 5km radius into a single ${loopDistanceKm} km trip. Saves ~65% in fuel compared to individual trips.`
+        stops: sequencedStops,
+        ai_recommendation: `AI Roadway Corridor Optimization: Farthest anchor is ${anchorArea} (${farthestStop.dist_from_hub} km from Hub). Roadside collections & deliveries in [${roadsideAreas.join(', ') || 'route'}] are merged along this single roadway corridor. Opposing directions (e.g. Gota vs Prahladnagar) are strictly segregated into independent routes.`
       });
+
+      unassigned = remaining;
       bIndex++;
     }
 
     res.json({
       success: true,
-      cluster_radius_km: 5,
+      corridor_mode: 'ROADWAY_VECTOR_OPTIMIZATION',
+      max_cross_track_deviation_km: 3.5,
       hub_location: {
         name: hub?.shop_name || 'FINDBOOKS Central Hub',
-        formatted_address: hub?.formatted_address || 'Navrangpura, Ahmedabad - 380009'
+        formatted_address: hub?.formatted_address || 'Navrangpura, Ahmedabad - 380009',
+        latitude: hubLat,
+        longitude: hubLon
       },
       count: batches.length,
       data: batches

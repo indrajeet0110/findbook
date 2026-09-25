@@ -28,13 +28,49 @@ export const getBooks = async (req, res) => {
       query.book_type = book_type.toLowerCase();
     }
 
-    // Text search on title or author
+    // Natural Language Search on title, author, description, and price intent
     if (search) {
-      query.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { author_or_publisher: { $regex: search, $options: 'i' } },
-        { author: { $regex: search, $options: 'i' } }
-      ];
+      const maxPriceMatch = search.match(/(?:under|below|less than|within|upto|up to|budget|<=|<)\s*(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?/i) ||
+                            search.match(/(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?\s*(?:under|below|budget|less|tak|ke\s*andar)/i);
+      if (maxPriceMatch && !maxPrice) {
+        query.expected_price = query.expected_price || {};
+        query.expected_price.$lte = Number(maxPriceMatch[1]);
+      }
+
+      const minPriceMatch = search.match(/(?:above|over|more than|>=|>)\s*(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?/i) ||
+                            search.match(/(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?\s*(?:above|over|more\s*than|se\s*jyada)/i);
+      if (minPriceMatch && !minPrice) {
+        query.expected_price = query.expected_price || {};
+        query.expected_price.$gte = Number(minPriceMatch[1]);
+      }
+
+      const cleaned = search
+        .replace(/(?:under|below|less than|within|upto|up to|above|over|more than|budget|<=|>=|<|>)\s*(?:rs\.?|inr|₹)?\s*\d+(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?/gi, ' ')
+        .replace(/(?:rs\.?|inr|₹)?\s*\d+(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?\s*(?:under|below|budget|less|tak|ke\s*andar|above|over)/gi, ' ')
+        .replace(/\b(?:second\s*hand|resell|reseller|used|pre-owned|brand\s*new)\b/gi, ' ')
+        .replace(/\b(?:book|books|edition|textbook|guide|manual|volume|vol|copy|copies)\b/gi, ' ')
+        .replace(/\b(?:buy|find|show|give|me|search|get|i|want|need|looking|for|please|any|some)\b/gi, ' ')
+        .replace(/\b(?:rupee|rupees|rs|inr|bucks|price|cost|budget|rate)\b/gi, ' ')
+        .trim();
+
+      const tokens = cleaned
+        .split(/[\s,+/\\-]+/)
+        .map(t => t.trim())
+        .filter(t => t.length > 0 && !/^(a|an|the|for|in|of|on|at|by|with|to|from|and|or|is|book|books|rupee|rupees|rs|inr|bucks)$/i.test(t));
+
+      if (tokens.length > 0) {
+        query.$and = tokens.map(token => {
+          const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          return {
+            $or: [
+              { title: { $regex: escaped, $options: 'i' } },
+              { author_or_publisher: { $regex: escaped, $options: 'i' } },
+              { author: { $regex: escaped, $options: 'i' } },
+              { description: { $regex: escaped, $options: 'i' } }
+            ]
+          };
+        });
+      }
     }
 
     // Price range filter
@@ -150,7 +186,6 @@ export const createBook = async (req, res) => {
   try {
     const {
       title,
-      author,
       author_or_publisher,
       original_price,
       expected_price,
@@ -158,36 +193,33 @@ export const createBook = async (req, res) => {
       image_back_url,
       price_page_image_url,
       category_id,
-      disc,
       filter_option_ids,
       book_type,
-      condition
+      condition,
+      description
     } = req.body;
 
     const seller_id = req.user ? req.user.id || req.user._id : req.body.seller_id;
 
     const origPrice = Number(original_price) || 500;
     const expPrice = Number(expected_price) || 250;
-    const discount = disc || `${Math.round(((origPrice - expPrice) / (origPrice || 1)) * 100)}% OFF`;
     const resolvedType = book_type ? book_type.toLowerCase() : 'reseller';
     const resolvedCondition = condition || (resolvedType === 'new' ? 'Brand New' : 'Good');
 
     const newBook = new Book({
       seller_id,
       title,
-      author_or_publisher: author_or_publisher || author || 'Unknown Author',
-      author: author || author_or_publisher || 'Unknown Author',
+      author_or_publisher: author_or_publisher || 'Unknown Author',
       original_price: origPrice,
-      orig: origPrice,
       expected_price: expPrice,
-      price: expPrice,
+      description: description ? description.trim() : '',
       image_front_url: image_front_url || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=600&auto=format&fit=crop',
       image_back_url: image_back_url || '',
       price_page_image_url: price_page_image_url || '',
       category_id: category_id || null,
       book_type: resolvedType,
       condition: resolvedCondition,
-      disc: discount,
+      stock: req.body.stock !== undefined ? Number(req.body.stock) : (resolvedType === 'new' ? 10 : 1),
       status: 'ACTIVE'
     });
 
@@ -455,56 +487,96 @@ export const aiSmartSearch = async (req, res) => {
 
     const queryStr = q.trim();
     let maxPrice = null;
+    let minPrice = null;
     let bookType = null;
     let conditionFilter = null;
 
-    // 1. Detect Price Intent (e.g. "under 500", "below 300", "< 400")
-    const priceMatch = queryStr.match(/(?:under|below|less than|within|<=|<)\s*(?:rs\.?|inr|₹)?\s*(\d+)/i);
-    if (priceMatch) {
-      maxPrice = Number(priceMatch[1]);
+    // 1. Detect Max Price Intent (e.g. "under 500 Rupees", "below 300", "<= 400", "< 400", "budget 400", "400 rs under")
+    const maxPriceMatch = queryStr.match(/(?:under|below|less than|within|upto|up to|budget|<=|<)\s*(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?/i) ||
+                          queryStr.match(/(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?\s*(?:under|below|budget|less|tak|ke\s*andar)/i);
+    if (maxPriceMatch) {
+      maxPrice = Number(maxPriceMatch[1]);
+    }
+
+    // 1b. Detect Min Price Intent (e.g. "above 200", "over 300", ">= 200", "> 200", "more than 200")
+    const minPriceMatch = queryStr.match(/(?:above|over|more than|>=|>)\s*(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?/i) ||
+                          queryStr.match(/(?:rs\.?|inr|₹)?\s*(\d+)(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?\s*(?:above|over|more\s*than|se\s*jyada)/i);
+    if (minPriceMatch) {
+      minPrice = Number(minPriceMatch[1]);
     }
 
     // 2. Detect Resell / New Book Type Intent
-    if (/(?:second\s*hand|resell|used|pre-owned|reseller)/i.test(queryStr)) {
+    if (/\b(?:second\s*hand|resell|used|pre-owned|reseller)\b/i.test(queryStr)) {
       bookType = 'reseller';
-    } else if (/(?:brand\s*new|fresh|new book)/i.test(queryStr)) {
+    } else if (/\b(?:brand\s*new|fresh|new)\b/i.test(queryStr) && !/\b(?:new york|newton)\b/i.test(queryStr)) {
       bookType = 'new';
     }
 
     // 3. Detect Condition Intent
-    if (/like\s*new/i.test(queryStr)) conditionFilter = 'Like New';
-    else if (/good\s*condition/i.test(queryStr)) conditionFilter = 'Good';
+    if (/\blike\s*new\b/i.test(queryStr)) conditionFilter = 'Like New';
+    else if (/\bgood\b/i.test(queryStr)) conditionFilter = 'Good';
+    else if (/\bfair\b/i.test(queryStr)) conditionFilter = 'Fair';
 
-    // 4. Strip noise words to isolate title/topic keywords
+    // 4. Strip noise words and price patterns to isolate pure subject/title keywords
     const cleanedKeywords = queryStr
-      .replace(/(?:under|below|less than|within|<=|<)\s*(?:rs\.?|inr|₹)?\s*\d+/gi, '')
-      .replace(/(?:second\s*hand|resell|used|pre-owned|brand\s*new|new|book|books)/gi, '')
+      .replace(/(?:under|below|less than|within|upto|up to|above|over|more than|budget|<=|>=|<|>)\s*(?:rs\.?|inr|₹)?\s*\d+(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?/gi, ' ')
+      .replace(/(?:rs\.?|inr|₹)?\s*\d+(?:\s*(?:rs\.?|inr|₹|rupees?|bucks?|\/-))?\s*(?:under|below|budget|less|tak|ke\s*andar|above|over)/gi, ' ')
+      .replace(/\b(?:second\s*hand|resell|used|pre-owned|brand\s*new|reseller)\b/gi, ' ')
+      .replace(/\b(?:book|books|edition|textbook|guide|manual|volume|vol|copy|copies)\b/gi, ' ')
+      .replace(/\b(?:buy|find|show|give|me|search|get|i|want|need|looking|for|please|any|some)\b/gi, ' ')
+      .replace(/\b(?:rupee|rupees|rs|inr|bucks|price|cost|budget|rate)\b/gi, ' ')
       .trim();
 
-    const dbQuery = { status: 'ACTIVE' };
+    // 5. Split into individual meaningful keyword tokens
+    const tokens = cleanedKeywords
+      .split(/[\s,+/\\-]+/)
+      .map(t => t.trim())
+      .filter(t => t.length > 0 && !/^(a|an|the|for|in|of|on|at|by|with|to|from|and|or|is|book|books|rupee|rupees|rs|inr|bucks)$/i.test(t));
+
+    const dbQuery = {
+      $or: [
+        { status: { $in: ['ACTIVE', 'active'] } },
+        { status: { $exists: false } }
+      ]
+    };
     if (bookType) dbQuery.book_type = bookType;
     if (conditionFilter) dbQuery.condition = conditionFilter;
-    if (maxPrice) dbQuery.expected_price = { $lte: maxPrice };
 
-    if (cleanedKeywords) {
-      dbQuery.$or = [
-        { title: { $regex: cleanedKeywords, $options: 'i' } },
-        { author_or_publisher: { $regex: cleanedKeywords, $options: 'i' } },
-        { author: { $regex: cleanedKeywords, $options: 'i' } }
-      ];
+    if (maxPrice !== null && minPrice !== null) {
+      dbQuery.expected_price = { $gte: minPrice, $lte: maxPrice };
+    } else if (maxPrice !== null) {
+      dbQuery.expected_price = { $lte: maxPrice };
+    } else if (minPrice !== null) {
+      dbQuery.expected_price = { $gte: minPrice };
+    }
+
+    if (tokens.length > 0) {
+      // Each token should match either title, author_or_publisher, or description
+      dbQuery.$and = tokens.map(token => {
+        const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return {
+          $or: [
+            { title: { $regex: escaped, $options: 'i' } },
+            { author_or_publisher: { $regex: escaped, $options: 'i' } },
+            { description: { $regex: escaped, $options: 'i' } }
+          ]
+        };
+      });
     }
 
     const books = await Book.find(dbQuery)
       .populate('category_id', 'name slug')
-      .limit(20)
+      .limit(30)
       .lean();
 
     res.json({
       success: true,
       query: queryStr,
       detected_intent: {
-        keywords: cleanedKeywords,
+        keywords: tokens.join(' '),
+        tokens,
         max_price: maxPrice,
+        min_price: minPrice,
         book_type: bookType,
         condition: conditionFilter
       },

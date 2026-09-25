@@ -39,7 +39,7 @@ router.get('/returns', getAdminReturns);
 router.get('/reports', getAdminReports);
 router.put('/listings/:id/status', moderateListing);
 
-// Hub, AI Hyperlocal Batches & EOD Payouts Aliases
+// Hub, AI Corridor Batches & EOD Payouts Aliases
 router.get('/hub-address', getHubAddress);
 router.put('/hub-address', updateHubAddress);
 router.get('/settings', getHubAddress);
