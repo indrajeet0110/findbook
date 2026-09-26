@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useApp } from '../../context/AppContext';
+import { useApp, getCookie } from '../../context/AppContext';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import {
@@ -137,7 +137,7 @@ export default function CheckoutPage() {
       setIsLoadingAddress(false);
       return;
     }
-    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const token = accessToken || getCookie('accessToken') || getCookie('token');
     if (token) {
       setIsLoadingAddress(true);
       fetch('http://localhost:5000/api/addresses', {
@@ -251,7 +251,7 @@ export default function CheckoutPage() {
 
     try {
       setIsSubmitting(true);
-      const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+      const token = accessToken || getCookie('accessToken') || getCookie('token');
       
       const payload = {
         items: cart.map(c => ({

@@ -2,18 +2,51 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 
 const AppContext = createContext();
 
+// Keys considered sensitive that must NEVER be kept in localStorage or sessionStorage
+const SENSITIVE_STORAGE_KEYS = [
+  'accessToken',
+  'token',
+  'refreshToken',
+  'user',
+  'findbooks_user',
+  'findbooks_access_token',
+  'auth_token',
+  'jwt'
+];
+
+// Purge any sensitive data currently in localStorage or sessionStorage
+export const purgeSensitiveStorage = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    SENSITIVE_STORAGE_KEYS.forEach((key) => {
+      localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
+    });
+  } catch (e) {
+    console.warn('Storage purge warning:', e);
+  }
+};
+
+// Immediate cleanup on script load
+purgeSensitiveStorage();
+
 // Cookie helper functions with custom expiration (in minutes or days)
-const setCookie = (name, value, days = 7) => {
+export const setCookie = (name, value, days = 7) => {
+  if (typeof document === 'undefined') return;
   const expires = new Date(Date.now() + days * 864e5).toUTCString();
-  document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
+  const secure = typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax${secure}`;
 };
 
-const setMinutesCookie = (name, value, minutes = 15) => {
+export const setMinutesCookie = (name, value, minutes = 15) => {
+  if (typeof document === 'undefined') return;
   const expires = new Date(Date.now() + minutes * 60 * 1000).toUTCString();
-  document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
+  const secure = typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax${secure}`;
 };
 
-const getCookie = (name) => {
+export const getCookie = (name) => {
+  if (typeof document === 'undefined') return null;
   const cookieArr = document.cookie ? document.cookie.split('; ') : [];
   for (const cookie of cookieArr) {
     const [cookieName, ...cookieVal] = cookie.split('=');
@@ -24,8 +57,22 @@ const getCookie = (name) => {
   return null;
 };
 
-const deleteCookie = (name) => {
+export const deleteCookie = (name) => {
+  if (typeof document === 'undefined') return;
   document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; SameSite=Lax`;
+};
+
+// In-memory helper to decode basic payload from JWT without persisting to localStorage
+const decodeJwtPayload = (jwtToken) => {
+  if (!jwtToken || typeof jwtToken !== 'string') return null;
+  try {
+    const parts = jwtToken.split('.');
+    if (parts.length === 3) {
+      const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+      return payload;
+    }
+  } catch (e) {}
+  return null;
 };
 
 export function AppProvider({ children }) {
@@ -39,33 +86,29 @@ export function AppProvider({ children }) {
     }, 3200);
   }, []);
 
-  // Auth State - strictly requires token and valid FINDBOOKS role ('user' | 'admin' | 'deliveryboy')
+  // Ensure any lingering sensitive data is wiped on startup
+  useEffect(() => {
+    purgeSensitiveStorage();
+  }, []);
+
+  // JWT Tokens stored strictly in Cookies - NEVER in localStorage or sessionStorage
+  const [accessToken, setAccessToken] = useState(() => getCookie('accessToken') || getCookie('token') || null);
+  const [refreshToken, setRefreshToken] = useState(() => getCookie('refreshToken') || null);
+
+  // Auth State - in-memory only, initialized via JWT cookie
   const [user, setUser] = useState(() => {
-    const token = getCookie('accessToken') || getCookie('token') || localStorage.getItem('accessToken') || localStorage.getItem('token');
-    if (!token) {
-      localStorage.removeItem('user');
-      localStorage.removeItem('findbooks_user');
-      return null;
+    const token = getCookie('accessToken') || getCookie('token');
+    if (!token) return null;
+    const decoded = decodeJwtPayload(token);
+    if (decoded && (decoded._id || decoded.id)) {
+      return {
+        _id: decoded._id || decoded.id,
+        id: decoded._id || decoded.id,
+        role: decoded.role || 'user'
+      };
     }
-
-    const stored = localStorage.getItem('findbooks_user') || localStorage.getItem('user');
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        if (parsed && ['user', 'admin', 'deliveryboy'].includes(parsed.role)) {
-          return parsed;
-        }
-      } catch (e) {}
-    }
-
-    // Clean up stale or foreign localhost data
-    localStorage.removeItem('user');
-    localStorage.removeItem('findbooks_user');
     return null;
   });
-
-  const [accessToken, setAccessToken] = useState(() => getCookie('accessToken') || getCookie('token') || localStorage.getItem('accessToken') || null);
-  const [refreshToken, setRefreshToken] = useState(() => getCookie('refreshToken') || localStorage.getItem('refreshToken') || null);
 
   const logout = useCallback(() => {
     const currentRefreshToken = refreshToken || getCookie('refreshToken');
@@ -81,23 +124,20 @@ export function AppProvider({ children }) {
     setAccessToken(null);
     setRefreshToken(null);
 
+    // Delete JWT cookies
     deleteCookie('accessToken');
     deleteCookie('refreshToken');
     deleteCookie('token');
 
-    localStorage.removeItem('user');
-    localStorage.removeItem('findbooks_user');
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('token');
-    sessionStorage.removeItem('findbooks_admin_opened');
+    // Wipe any sensitive storage traces
+    purgeSensitiveStorage();
 
     showToast('You have been logged out.', 'orange');
   }, [refreshToken, showToast]);
 
   // Helper to refresh access token automatically
   const refreshSession = useCallback(async () => {
-    const currentRefreshToken = refreshToken || getCookie('refreshToken') || localStorage.getItem('refreshToken');
+    const currentRefreshToken = refreshToken || getCookie('refreshToken');
     if (!currentRefreshToken) return null;
 
     try {
@@ -115,12 +155,11 @@ export function AppProvider({ children }) {
       const data = await response.json();
       setAccessToken(data.accessToken);
       setMinutesCookie('accessToken', data.accessToken, 15);
-      localStorage.setItem('accessToken', data.accessToken);
+      setCookie('token', data.accessToken, 7);
 
       if (data.refreshToken) {
         setRefreshToken(data.refreshToken);
         setCookie('refreshToken', data.refreshToken, 7);
-        localStorage.setItem('refreshToken', data.refreshToken);
       }
 
       return data.accessToken;
@@ -179,7 +218,7 @@ export function AppProvider({ children }) {
     }
 
     // 2. Server synchronization from user's unified Cart document in MongoDB
-    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const token = accessToken || getCookie('accessToken') || getCookie('token');
     if (token) {
       fetch('http://localhost:5000/api/cart', {
         headers: { 'Authorization': `Bearer ${token}` }
@@ -255,7 +294,7 @@ export function AppProvider({ children }) {
     showToast(`Added <strong>${book.title || 'Book'}</strong> to Cart`, 'teal');
 
     // 3. Sync to user's unified cart document in MongoDB
-    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const token = accessToken || getCookie('accessToken') || getCookie('token');
     if (token) {
       fetch('http://localhost:5000/api/cart', {
         method: 'POST',
@@ -277,7 +316,7 @@ export function AppProvider({ children }) {
   const removeFromCart = (bookId) => {
     setCart(prev => prev.filter(item => String(item._id || item.id) !== String(bookId)));
 
-    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const token = accessToken || getCookie('accessToken') || getCookie('token');
     if (token) {
       fetch(`http://localhost:5000/api/cart/${bookId}`, {
         method: 'DELETE',
@@ -297,7 +336,7 @@ export function AppProvider({ children }) {
       String(item._id || item.id) === String(bookId) ? { ...item, qty } : item
     ));
 
-    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const token = accessToken || getCookie('accessToken') || getCookie('token');
     if (token) {
       fetch(`http://localhost:5000/api/cart/${bookId}`, {
         method: 'PUT',
@@ -312,7 +351,7 @@ export function AppProvider({ children }) {
 
   const clearCart = () => {
     setCart([]);
-    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const token = accessToken || getCookie('accessToken') || getCookie('token');
     if (token) {
       fetch('http://localhost:5000/api/cart', {
         method: 'DELETE',
@@ -328,8 +367,6 @@ export function AppProvider({ children }) {
     const tokenToUse = accessToken || getCookie('accessToken') || getCookie('token');
     if (!tokenToUse) {
       setUser(null);
-      localStorage.removeItem('user');
-      localStorage.removeItem('findbooks_user');
       return;
     }
 
@@ -358,18 +395,12 @@ export function AppProvider({ children }) {
         const profile = data?.user || data?.data || data;
         if (profile && profile._id && ['user', 'admin', 'deliveryboy'].includes(profile.role)) {
           setUser(profile);
-          localStorage.setItem('findbooks_user', JSON.stringify(profile));
-          localStorage.setItem('user', JSON.stringify(profile));
         } else {
           setUser(null);
-          localStorage.removeItem('user');
-          localStorage.removeItem('findbooks_user');
         }
       })
       .catch(() => {
         setUser(null);
-        localStorage.removeItem('user');
-        localStorage.removeItem('findbooks_user');
       });
   }, [accessToken, refreshSession, logout]);
 
@@ -377,7 +408,7 @@ export function AppProvider({ children }) {
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
 
   useEffect(() => {
-    const token = accessToken || getCookie('accessToken') || getCookie('token') || localStorage.getItem('accessToken') || user?.token;
+    const token = accessToken || getCookie('accessToken') || getCookie('token') || user?.token;
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
 
     fetch('http://localhost:5000/api/notifications', { headers })
@@ -401,26 +432,27 @@ export function AppProvider({ children }) {
       role: userData.role || (userData.email?.includes('admin') ? 'admin' : userData.email?.includes('delivery') ? 'deliveryboy' : 'user')
     };
 
+    // Keep user state in React state only
     setUser(finalUserData);
 
     const access = typeof tokenPayload === 'object' ? tokenPayload?.accessToken || tokenPayload?.token : tokenPayload;
     const refresh = typeof tokenPayload === 'object' ? tokenPayload?.refreshToken : null;
 
+    // Store JWT strictly in Cookies with SameSite=Lax
     if (access) {
       setAccessToken(access);
       setMinutesCookie('accessToken', access, 15);
       setCookie('token', access, 7);
-      localStorage.setItem('accessToken', access);
-      localStorage.setItem('token', access);
     }
 
     if (refresh) {
       setRefreshToken(refresh);
       setCookie('refreshToken', refresh, 7);
-      localStorage.setItem('refreshToken', refresh);
     }
 
-    localStorage.setItem('user', JSON.stringify(finalUserData));
+    // Ensure no sensitive items were placed in localStorage or sessionStorage
+    purgeSensitiveStorage();
+
     const displayName = finalUserData.firstName || finalUserData.name?.split(' ')[0] || 'User';
     showToast(`Welcome back, ${displayName}! (Role: ${(finalUserData.role || 'user').toUpperCase()})`, 'teal');
   };
@@ -428,7 +460,6 @@ export function AppProvider({ children }) {
   // Active Catalog Filters
   const [activeFilters, setActiveFilters] = useState({});
   const [paymentMethod, setPaymentMethod] = useState('upi');
-
 
   const removeFilter = (filterKey) => {
     setActiveFilters((prev) => {
@@ -460,12 +491,7 @@ export function AppProvider({ children }) {
 
   const updateUser = (updatedProfile) => {
     if (updatedProfile) {
-      setUser(prev => {
-        const next = { ...(prev || {}), ...updatedProfile };
-        localStorage.setItem('user', JSON.stringify(next));
-        localStorage.setItem('findbooks_user', JSON.stringify(next));
-        return next;
-      });
+      setUser(prev => ({ ...(prev || {}), ...updatedProfile }));
     }
   };
 

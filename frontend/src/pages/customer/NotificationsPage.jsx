@@ -1,17 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { useApp } from '../../context/AppContext';
+import { useApp, getCookie } from '../../context/AppContext';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import { Bell, Package, Tag, Info, Check, CheckCircle2, Trash2 } from 'lucide-react';
 import { NotificationsSkeleton } from '../../components/skeletons';
 
 export default function NotificationsPage() {
-  const { showToast, user, setUnreadNotificationsCount } = useApp();
+  const { showToast, user, accessToken, setUnreadNotificationsCount } = useApp();
   const [notifs, setNotifs] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
   const getHeaders = () => {
-    const token = user?.token || localStorage.getItem('findbooks_access_token');
+    const token = accessToken || user?.token || getCookie('accessToken') || getCookie('token');
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
 

@@ -2,13 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
-import { useApp } from '../../context/AppContext';
+import { useApp, getCookie } from '../../context/AppContext';
 import { Check, UploadCloud, BookOpen, MapPin, Sparkles, Tag, ShieldCheck, Image as ImageIcon, Info, Trash2, AlertCircle } from 'lucide-react';
 import { cachedFetch, clientCache } from '../../utils/cache';
 import { SellBookPageSkeleton } from '../../components/skeletons';
 
 export default function SellBookPage() {
-  const { showToast, user } = useApp();
+  const { showToast, user, accessToken } = useApp();
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -303,11 +303,12 @@ export default function SellBookPage() {
         filter_option_ids: selectedFilterOptionIds
       };
 
+      const token = accessToken || getCookie('accessToken') || getCookie('token') || user?.token;
       const res = await fetch('http://localhost:5000/api/books', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(user?.token ? { Authorization: `Bearer ${user.token}` } : {})
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
         body: JSON.stringify(payload)
       });

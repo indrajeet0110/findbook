@@ -5,8 +5,16 @@ export const protect = async (req, res, next) => {
   let token;
 
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
+    token = req.headers.authorization.split(' ')[1];
+  } else if (req.headers.cookie) {
+    const match = req.headers.cookie.match(/(?:^|;\s*)(?:accessToken|token)=([^;]+)/);
+    if (match) {
+      token = decodeURIComponent(match[1]);
+    }
+  }
+
+  if (token) {
     try {
-      token = req.headers.authorization.split(' ')[1];
       const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || 'findbooks_access_secret_key_2026';
       const decoded = jwt.verify(token, secret);
       const userId = decoded._id || decoded.id;
@@ -23,9 +31,7 @@ export const protect = async (req, res, next) => {
     }
   }
 
-  if (!token) {
-    return res.status(401).json({ message: 'Not authorized, no token provided' });
-  }
+  return res.status(401).json({ message: 'Not authorized, no token provided' });
 };
 
 export const adminOnly = (req, res, next) => {

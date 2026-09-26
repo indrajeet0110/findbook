@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import Header from '../../components/Header';
@@ -99,6 +99,21 @@ export default function BooksPage() {
   const [maxPriceFilter, setMaxPriceFilter] = useState(1500);
   const [sortBy, setSortBy] = useState('featured');
   const [isLoading, setIsLoading] = useState(true);
+
+  // Measure top navigation bar height dynamically so sidebar docks flush with zero margin gap
+  const topNavRef = useRef(null);
+  const [topOffset, setTopOffset] = useState(115);
+
+  useEffect(() => {
+    const updateOffset = () => {
+      if (topNavRef.current) {
+        setTopOffset(topNavRef.current.offsetHeight);
+      }
+    };
+    updateOffset();
+    window.addEventListener('resize', updateOffset);
+    return () => window.removeEventListener('resize', updateOffset);
+  }, []);
 
   // Load categories tree and books from MongoDB
   useEffect(() => {
@@ -377,31 +392,13 @@ export default function BooksPage() {
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800 flex flex-col font-sans">
-      <Header searchPlaceholder="Search catalog by title, author, or exam..." />
-      <CategorySubnav />
-
-      {/* Breadcrumbs Navigation Bar */}
-      <div className="bg-white border-b border-slate-200/90 py-2.5 px-4 text-xs text-slate-500">
-        <div className="max-w-[1360px] mx-auto flex items-center gap-1.5 flex-wrap">
-          <button onClick={() => navigate('/')} className="hover:text-slate-900 cursor-pointer font-medium">Home</button>
-          <span>&rsaquo;</span>
-          <button onClick={handleClearFilters} className="hover:text-slate-900 cursor-pointer font-medium">Catalog</button>
-          {selectedCategoryObj && (
-            <>
-              <span>&rsaquo;</span>
-              <span className="font-bold text-[#0B444C]">{selectedCategoryObj.name}</span>
-            </>
-          )}
-          {selectedBookType !== 'ALL' && (
-            <>
-              <span>&rsaquo;</span>
-              <span className="font-bold text-amber-700 capitalize">{selectedBookType} Books</span>
-            </>
-          )}
-        </div>
+      {/* Sticky Top Header & Subnav Container */}
+      <div ref={topNavRef} className="sticky top-0 z-40 bg-white">
+        <Header searchPlaceholder="Search catalog by title, author, or exam..." />
+        <CategorySubnav />
       </div>
 
-      <div className="flex flex-1 items-start max-w-[1360px] mx-auto w-full px-4 py-6 gap-8">
+      <div className="flex flex-1 w-full items-start">
         
         {/* Mobile Filters Overlay Backdrop */}
         {isMobileFiltersOpen && (
@@ -411,10 +408,16 @@ export default function BooksPage() {
           />
         )}
 
-        {/* Left Filter Sidebar (Sticky Desktop, Drawer on Mobile) */}
-        <aside className={`fixed inset-y-0 left-0 z-[70] w-72 bg-white flex flex-col transform transition-transform duration-300 ease-in-out lg:sticky lg:top-[74px] lg:h-[calc(100vh-80px)] lg:translate-x-0 ${
-          isMobileFiltersOpen ? 'translate-x-0' : '-translate-x-full'
-        } border-r border-slate-200 shadow-2xl lg:shadow-none overflow-hidden rounded-r-2xl lg:rounded-2xl lg:border`}>
+        {/* Left Filter Sidebar (Fixed & Sticky Desktop touching edges, Drawer on Mobile) */}
+        <aside
+          style={{
+            top: `${topOffset}px`,
+            height: `calc(100vh - ${topOffset}px)`
+          }}
+          className={`fixed inset-y-0 left-0 z-[70] w-72 bg-white flex flex-col transform transition-transform duration-300 ease-in-out lg:sticky lg:translate-x-0 ${
+            isMobileFiltersOpen ? 'translate-x-0' : '-translate-x-full'
+          } border-r border-slate-200 shadow-2xl lg:shadow-none overflow-hidden rounded-none m-0 shrink-0`}
+        >
 
           <div className="flex-none p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
             <h2 className="font-black text-sm text-[#0B393E] flex items-center gap-2">
@@ -583,8 +586,27 @@ export default function BooksPage() {
         </aside>
 
         {/* Main Content Area */}
-        <main className="flex-1 w-full space-y-5">
+        <main className="flex-1 min-w-0 w-full p-4 sm:p-6 lg:p-8 space-y-5">
           
+          {/* Breadcrumbs Navigation Bar */}
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 pb-1 flex-wrap">
+            <button onClick={() => navigate('/')} className="hover:text-slate-900 cursor-pointer font-medium">Home</button>
+            <span>&rsaquo;</span>
+            <button onClick={handleClearFilters} className="hover:text-slate-900 cursor-pointer font-medium">Catalog</button>
+            {selectedCategoryObj && (
+              <>
+                <span>&rsaquo;</span>
+                <span className="font-bold text-[#0B444C]">{selectedCategoryObj.name}</span>
+              </>
+            )}
+            {selectedBookType !== 'ALL' && (
+              <>
+                <span>&rsaquo;</span>
+                <span className="font-bold text-amber-700 capitalize">{selectedBookType} Books</span>
+              </>
+            )}
+          </div>
+
           {/* Top Bar: Title, Count, Sort, and Layout Mode Controls */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>

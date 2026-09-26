@@ -19,7 +19,7 @@ export default function ProtectedRoute({
   const { user, token, showToast } = useApp();
   const location = useLocation();
 
-  const isAuth = Boolean(user && (token || localStorage.getItem('user')));
+  const isAuth = Boolean(user && token);
   const userRole = (user?.role || 'guest').toLowerCase();
 
   // 1. Unauthenticated Guest Handling

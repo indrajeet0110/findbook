@@ -68,6 +68,10 @@ export const register = async (req, res) => {
     newUser.refreshToken = refreshToken;
     await newUser.save();
 
+    res.cookie('accessToken', accessToken, { maxAge: 15 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('token', accessToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('refreshToken', refreshToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+
     res.status(201).json({
       success: true,
       message: requestedRole === 'admin' ? 'Admin account created successfully with verified Secret Key.' : 'Account created successfully.',
@@ -152,6 +156,10 @@ export const login = async (req, res) => {
     user.refreshToken = refreshToken;
     await user.save();
 
+    res.cookie('accessToken', accessToken, { maxAge: 15 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('token', accessToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('refreshToken', refreshToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+
     res.json({
       success: true,
       accessToken,
@@ -229,6 +237,10 @@ export const adminRegister = async (req, res) => {
     const { accessToken, refreshToken } = generateTokens(newAdmin._id, 'admin');
     newAdmin.refreshToken = refreshToken;
     await newAdmin.save();
+
+    res.cookie('accessToken', accessToken, { maxAge: 15 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('token', accessToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('refreshToken', refreshToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
 
     res.status(201).json({
       success: true,
@@ -353,6 +365,10 @@ export const refreshAccessToken = async (req, res) => {
     user.refreshToken = tokens.refreshToken;
     await user.save();
 
+    res.cookie('accessToken', tokens.accessToken, { maxAge: 15 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('token', tokens.accessToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('refreshToken', tokens.refreshToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+
     res.json({
       success: true,
       accessToken: tokens.accessToken,
@@ -376,6 +392,9 @@ export const logout = async (req, res) => {
         await user.save();
       }
     }
+    res.clearCookie('accessToken', { path: '/' });
+    res.clearCookie('token', { path: '/' });
+    res.clearCookie('refreshToken', { path: '/' });
     res.json({ success: true, message: 'Logged out successfully, session cleared.' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

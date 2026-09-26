@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
-import { useApp } from '../../context/AppContext';
+import { useApp, getCookie } from '../../context/AppContext';
 import {
   User, Package, MapPin, BookOpen, LogOut, LogIn,
   ChevronRight, Edit3, Clock, CheckCircle2, Truck, Plus,
@@ -60,7 +60,7 @@ export default function ProfilePage() {
   const loadProfileData = async () => {
     if (!user?._id && !accessToken) return;
 
-    const tokenToUse = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const tokenToUse = accessToken || getCookie('accessToken') || getCookie('token');
     const headers = tokenToUse ? { Authorization: `Bearer ${tokenToUse}` } : {};
 
     setIsLoading(true);
@@ -125,7 +125,7 @@ export default function ProfilePage() {
 
     try {
       setIsSavingProfile(true);
-      const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+      const token = accessToken || getCookie('accessToken') || getCookie('token');
       const res = await fetch('http://localhost:5000/api/auth/profile', {
         method: 'PUT',
         headers: {
@@ -167,7 +167,7 @@ export default function ProfilePage() {
 
     try {
       setIsSavingAddress(true);
-      const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+      const token = accessToken || getCookie('accessToken') || getCookie('token');
       const res = await fetch('http://localhost:5000/api/addresses', {
         method: 'POST',
         headers: {
@@ -200,7 +200,7 @@ export default function ProfilePage() {
 
   const handleDeleteAddress = async (id) => {
     try {
-      const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+      const token = accessToken || getCookie('accessToken') || getCookie('token');
       const res = await fetch(`http://localhost:5000/api/addresses/${id}`, {
         method: 'DELETE',
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
@@ -216,7 +216,7 @@ export default function ProfilePage() {
   const handleDeleteBook = async (bookId, title) => {
     if (!window.confirm(`Are you sure you want to remove "${title}" from your listings?`)) return;
     try {
-      const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+      const token = accessToken || getCookie('accessToken') || getCookie('token');
       const res = await fetch(`http://localhost:5000/api/books/${bookId}`, {
         method: 'DELETE',
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
