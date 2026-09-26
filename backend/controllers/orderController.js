@@ -3,6 +3,7 @@ import Book from '../models/Book.js';
 import BookFilterMapping from '../models/BookFilterMapping.js';
 import Address from '../models/Address.js';
 import Notification from '../models/Notification.js';
+import Cart from '../models/Cart.js';
 
 // @desc    Create a new order
 // @route   POST /api/orders
@@ -98,6 +99,13 @@ export const createOrder = async (req, res) => {
       });
     } catch (notifErr) {
       console.warn('Could not create order notification:', notifErr.message);
+    }
+
+    // Automatically empty buyer's cart in database once order is successfully created
+    try {
+      await Cart.findOneAndUpdate({ user_id: buyer_id }, { $set: { items: [] } });
+    } catch (cartErr) {
+      console.warn('Could not clear cart after order conversion:', cartErr.message);
     }
 
     res.status(201).json({

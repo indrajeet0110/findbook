@@ -9,7 +9,7 @@ export const getMyAddresses = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    const addresses = await Address.find({ user_id: userId }).sort({ is_default: -1, createdAt: -1 });
+    const addresses = await Address.find({ user_id: userId }).sort({ is_primary: -1, is_default: -1, createdAt: -1 });
 
     res.json({
       success: true,
@@ -30,10 +30,36 @@ export const createAddress = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    const { pincode, state, city, address, type, is_default } = req.body;
+    const {
+      pincode,
+      state,
+      city,
+      area,
+      address,
+      address_line,
+      formatted_address,
+      latitude,
+      longitude,
+      is_primary,
+      is_default
+    } = req.body;
 
-    if (is_default) {
-      await Address.updateMany({ user_id: userId }, { is_default: false });
+    // Check count of user's existing addresses.
+    // If user has 0 addresses, this first address automatically becomes primary.
+    const existingCount = await Address.countDocuments({ user_id: userId });
+    const shouldBePrimary = existingCount === 0 || Boolean(is_primary) || Boolean(is_default);
+
+    if (shouldBePrimary) {
+      await Address.updateMany({ user_id: userId }, { is_primary: false, is_default: false, tag: '' });
+    }
+
+    let resolvedFormatted = formatted_address;
+    if (!resolvedFormatted && city && pincode) {
+      const areaPart = area ? `${area}, ` : '';
+      const geoPart = (longitude !== undefined && latitude !== undefined && longitude !== null && latitude !== null)
+        ? ` (${Number(longitude).toFixed(4)}, ${Number(latitude).toFixed(4)})`
+        : '';
+      resolvedFormatted = `${areaPart}${city} - ${pincode}${geoPart}`;
     }
 
     const newAddress = new Address({
@@ -41,9 +67,15 @@ export const createAddress = async (req, res) => {
       pincode,
       state,
       city,
-      address,
-      type: type || 'HOME',
-      is_default: Boolean(is_default)
+      area: area || '',
+      address: address || address_line,
+      address_line: address_line || address,
+      formatted_address: resolvedFormatted || '',
+      latitude: latitude ? Number(latitude) : undefined,
+      longitude: longitude ? Number(longitude) : undefined,
+      is_primary: shouldBePrimary,
+      is_default: shouldBePrimary, // is_default becomes true if address is primary tagged
+      tag: shouldBePrimary ? 'primary' : ''
     });
 
     const savedAddress = await newAddress.save();
@@ -62,11 +94,14 @@ export const createAddress = async (req, res) => {
 // @route   PUT /api/addresses/:id
 export const updateAddress = async (req, res) => {
   try {
-    const { is_default } = req.body;
+    const { is_primary, is_default } = req.body;
     const userId = req.user ? (req.user.id || req.user._id) : null;
 
-    if (is_default && userId) {
-      await Address.updateMany({ user_id: userId }, { is_default: false });
+    if ((is_primary || is_default) && userId) {
+      await Address.updateMany({ user_id: userId }, { is_primary: false, is_default: false, tag: '' });
+      req.body.tag = 'primary';
+      req.body.is_primary = true;
+      req.body.is_default = true;
     }
 
     const updatedAddress = await Address.findByIdAndUpdate(
@@ -97,24 +132,36 @@ export const deleteAddress = async (req, res) => {
     if (!address) {
       return res.status(404).json({ success: false, message: 'Address not found' });
     }
+
+    // If deleted address was primary, make the first remaining address primary
+    if (address.is_primary || address.is_default) {
+      const nextPrimary = await Address.findOne({ user_id: address.user_id }).sort({ createdAt: -1 });
+      if (nextPrimary) {
+        nextPrimary.is_primary = true;
+        nextPrimary.is_default = true;
+        nextPrimary.tag = 'primary';
+        await nextPrimary.save();
+      }
+    }
+
     res.json({ success: true, message: 'Address removed successfully' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Set address as default
-// @route   PUT /api/addresses/:id/default
-export const setDefaultAddress = async (req, res) => {
+// @desc    Set address as primary / default
+// @route   PUT /api/addresses/:id/primary
+export const setPrimaryAddress = async (req, res) => {
   try {
     const userId = req.user ? (req.user.id || req.user._id) : null;
     if (userId) {
-      await Address.updateMany({ user_id: userId }, { is_default: false });
+      await Address.updateMany({ user_id: userId }, { is_primary: false, is_default: false, tag: '' });
     }
 
     const address = await Address.findByIdAndUpdate(
       req.params.id,
-      { is_default: true },
+      { is_primary: true, is_default: true, tag: 'primary' },
       { new: true }
     );
 
@@ -122,8 +169,11 @@ export const setDefaultAddress = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Address not found' });
     }
 
-    res.json({ success: true, message: 'Default address updated', data: address });
+    res.json({ success: true, message: 'Primary address updated successfully', data: address });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+export const setDefaultAddress = setPrimaryAddress;
+

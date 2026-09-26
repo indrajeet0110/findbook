@@ -1,7 +1,9 @@
 import Book from '../models/Book.js';
 import User from '../models/User.js';
 import Category from '../models/Category.js';
+import Subcategory from '../models/Subcategory.js';
 import BookFilterMapping from '../models/BookFilterMapping.js';
+import Order from '../models/Order.js';
 
 // @desc    Get all books with optional search, filter, pagination
 // @route   GET /api/books
@@ -14,7 +16,9 @@ export const getBooks = async (req, res) => {
       maxPrice,
       sort,
       status = 'ACTIVE',
-      book_type
+      book_type,
+      tag,
+      limit
     } = req.query;
 
     let query = {};
@@ -26,6 +30,24 @@ export const getBooks = async (req, res) => {
     // Single book_type field filter: 'new' or 'reseller'
     if (book_type && book_type.toLowerCase() !== 'all') {
       query.book_type = book_type.toLowerCase();
+    }
+
+    // Tag filter
+    if (tag && tag.toLowerCase() !== 'all') {
+      const tagLower = tag.toLowerCase().trim();
+      if (tagLower === 'new' || tagLower === 'brand-new' || tagLower === 'brand new') {
+        query.book_type = 'new';
+      } else if (tagLower === 'reseller' || tagLower === 'resell' || tagLower === 'pre-owned' || tagLower === 'used') {
+        query.book_type = 'reseller';
+      } else if (tagLower === 'trending' || tagLower === 'bestseller') {
+        // Will be prioritized in trending/bestseller sorter
+      } else {
+        query.$or = [
+          { tags: tagLower },
+          { book_type: tagLower },
+          { condition: { $regex: tagLower, $options: 'i' } }
+        ];
+      }
     }
 
     // Natural Language Search on title, author, description, and price intent
@@ -80,7 +102,7 @@ export const getBooks = async (req, res) => {
       if (maxPrice) query.expected_price.$lte = Number(maxPrice);
     }
 
-    // Category filter (Supports parent category and child subcategories recursively)
+    // Category filter (Supports parent category, slug, child subcategories recursively, and tags)
     const categoryQueryId = req.query.category_id;
     let targetCatId = null;
 
@@ -88,7 +110,10 @@ export const getBooks = async (req, res) => {
       targetCatId = categoryQueryId;
     } else if (category) {
       const foundCategory = await Category.findOne({
-        name: { $regex: category, $options: 'i' }
+        $or: [
+          { name: { $regex: category, $options: 'i' } },
+          { slug: { $regex: category, $options: 'i' } }
+        ]
       });
       if (foundCategory) {
         targetCatId = foundCategory._id;
@@ -100,8 +125,30 @@ export const getBooks = async (req, res) => {
       const childCats = await Category.find({ parent_id: targetCatId }).select('_id');
       const childIds = childCats.map(c => c._id);
       const grandChildCats = await Category.find({ parent_id: { $in: childIds } }).select('_id');
-      const allFamilyIds = [targetCatId, ...childIds, ...grandChildCats.map(c => c._id)];
-      query.category_id = { $in: allFamilyIds };
+
+      // Also find all Subcategories linked to this category or its children
+      const subCats = await Subcategory.find({
+        category_id: { $in: [targetCatId, ...childIds, ...grandChildCats.map(c => c._id)] }
+      }).select('_id');
+      const subIds = subCats.map(s => s._id);
+
+      const allFamilyIds = [targetCatId, ...childIds, ...grandChildCats.map(c => c._id), ...subIds];
+
+      const catCondition = [
+        { category_id: { $in: allFamilyIds } },
+        { tags: { $regex: new RegExp(category || 'academic', 'i') } }
+      ];
+
+      if (query.$or) {
+        query = {
+          $and: [
+            query,
+            { $or: catCondition }
+          ]
+        };
+      } else {
+        query.$or = catCondition;
+      }
     }
 
     // Sorting
@@ -109,16 +156,78 @@ export const getBooks = async (req, res) => {
     if (sort === 'price_asc') sortOptions = { expected_price: 1 };
     if (sort === 'price_desc') sortOptions = { expected_price: -1 };
     if (sort === 'oldest') sortOptions = { createdAt: 1 };
+    if (sort === 'rating') sortOptions = { rating: -1, createdAt: -1 };
 
-    const books = await Book.find(query)
+    const isTrendingOrBestseller = sort === 'trending' || sort === 'bestseller' || (tag && ['trending', 'bestseller'].includes(tag.toLowerCase()));
+    let topBookIds = [];
+
+    if (isTrendingOrBestseller) {
+      try {
+        const topOrders = await Order.aggregate([
+          { $match: { order_status: { $nin: ['CANCELLED', 'FAILED'] } } },
+          { $unwind: '$items' },
+          { $group: { _id: '$items.book_id', totalSold: { $sum: '$items.quantity' } } },
+          { $sort: { totalSold: -1 } },
+          { $limit: 30 }
+        ]);
+        topBookIds = topOrders.map(o => o._id?.toString()).filter(Boolean);
+      } catch (err) {
+        console.warn('Order aggregation skipped in getBooks:', err.message);
+      }
+    }
+
+    let queryBuilder = Book.find(query)
       .populate('seller_id', 'firstName lastName email')
       .populate({
         path: 'category_id',
         select: 'name slug level parent_id',
         populate: { path: 'parent_id', select: 'name slug level' }
-      })
-      .sort(sortOptions)
-      .lean();
+      });
+
+    if (!isTrendingOrBestseller) {
+      queryBuilder = queryBuilder.sort(sortOptions);
+      if (limit && Number(limit) > 0) {
+        queryBuilder = queryBuilder.limit(Number(limit));
+      }
+    }
+
+    let books = await queryBuilder.lean();
+
+    // If trending or bestseller requested, sort intelligently
+    if (isTrendingOrBestseller) {
+      books.sort((a, b) => {
+        // 1. Explicit bestseller/trending flag or tag
+        const aFlag = (a.is_bestseller || a.is_trending || (a.tags && (a.tags.includes('trending') || a.tags.includes('bestseller')))) ? 1 : 0;
+        const bFlag = (b.is_bestseller || b.is_trending || (b.tags && (b.tags.includes('trending') || b.tags.includes('bestseller')))) ? 1 : 0;
+        if (bFlag !== aFlag) return bFlag - aFlag;
+
+        // 2. Real sales from orders
+        const aOrderIndex = topBookIds.indexOf(a._id.toString());
+        const bOrderIndex = topBookIds.indexOf(b._id.toString());
+        if (aOrderIndex !== -1 && bOrderIndex !== -1) return aOrderIndex - bOrderIndex;
+        if (aOrderIndex !== -1) return -1;
+        if (bOrderIndex !== -1) return 1;
+
+        // 3. Rating
+        const aRating = parseFloat(a.rating) || 0;
+        const bRating = parseFloat(b.rating) || 0;
+        if (bRating !== aRating) return bRating - aRating;
+
+        // 4. Discount percentage
+        const aDisc = (a.original_price && a.expected_price && a.original_price > a.expected_price)
+          ? (a.original_price - a.expected_price) / a.original_price : 0;
+        const bDisc = (b.original_price && b.expected_price && b.original_price > b.expected_price)
+          ? (b.original_price - b.expected_price) / b.original_price : 0;
+        if (bDisc !== aDisc) return bDisc - aDisc;
+
+        // 5. Recent creation
+        return new Date(b.createdAt) - new Date(a.createdAt);
+      });
+
+      if (limit && Number(limit) > 0) {
+        books = books.slice(0, Number(limit));
+      }
+    }
 
     const bookIds = books.map(b => b._id);
     const allMappings = await BookFilterMapping.find({ book_id: { $in: bookIds } })
@@ -220,6 +329,9 @@ export const createBook = async (req, res) => {
       book_type: resolvedType,
       condition: resolvedCondition,
       stock: req.body.stock !== undefined ? Number(req.body.stock) : (resolvedType === 'new' ? 10 : 1),
+      tags: Array.isArray(req.body.tags) ? req.body.tags : [],
+      is_bestseller: Boolean(req.body.is_bestseller),
+      is_trending: Boolean(req.body.is_trending),
       status: 'ACTIVE'
     });
 

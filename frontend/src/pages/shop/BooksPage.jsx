@@ -140,18 +140,35 @@ export default function BooksPage() {
     loadBooksData();
   }, []);
 
-  // Pick up category passed from navigation state or URL query
+  // Pick up category, type, and sort passed from navigation state or URL query
   useEffect(() => {
-    if (location.state?.category && categoryTree.length > 0) {
+    const params = new URLSearchParams(location.search);
+    const categoryParam = params.get('category') || location.state?.category;
+    if (categoryParam && categoryTree.length > 0) {
       const match = categoryTree.find(
-        c => c.name?.toLowerCase() === location.state.category.toLowerCase() ||
-             c.slug?.toLowerCase() === location.state.category.toLowerCase()
+        c => c.name?.toLowerCase() === categoryParam.toLowerCase() ||
+             c.slug?.toLowerCase() === categoryParam.toLowerCase()
       );
       if (match) {
         setSelectedCategoryId(match._id || match.id);
       }
     }
-  }, [location.state, categoryTree]);
+
+    const typeParam = params.get('type') || params.get('book_type') || location.state?.type;
+    if (typeParam) {
+      const t = typeParam.toLowerCase();
+      if (t === 'new') setSelectedBookType('new');
+      else if (t === 'reseller' || t === 'resell' || t === 'used') setSelectedBookType('reseller');
+      else if (t === 'all') setSelectedBookType('ALL');
+    }
+
+    const sortParam = params.get('sort');
+    if (sortParam) {
+      if (['price_asc', 'price_desc', 'discount', 'trending', 'featured'].includes(sortParam)) {
+        setSortBy(sortParam);
+      }
+    }
+  }, [location.search, location.state, categoryTree]);
 
   const toggleOptionFilter = (optId) => {
     setSelectedFilterOptionIds(prev =>
@@ -167,8 +184,6 @@ export default function BooksPage() {
     setSortBy('featured');
     clearAllFilters();
   };
-
-
 
   const searchQuery = useMemo(() => {
     return new URLSearchParams(location.search).get('search')?.trim() || '';
@@ -307,6 +322,15 @@ export default function BooksPage() {
       list.sort((a, b) => Number(b.expected_price || b.price || 0) - Number(a.expected_price || a.price || 0));
     } else if (sortBy === 'discount') {
       list.sort((a, b) => {
+        const discA = ((a.original_price || a.price) - (a.expected_price || a.price)) / (a.original_price || 1);
+        const discB = ((b.original_price || b.price) - (b.expected_price || b.price)) / (b.original_price || 1);
+        return discB - discA;
+      });
+    } else if (sortBy === 'trending') {
+      list.sort((a, b) => {
+        const aScore = (a.is_bestseller || a.is_trending ? 10 : 0) + (parseFloat(a.rating) || 0);
+        const bScore = (b.is_bestseller || b.is_trending ? 10 : 0) + (parseFloat(b.rating) || 0);
+        if (bScore !== aScore) return bScore - aScore;
         const discA = ((a.original_price || a.price) - (a.expected_price || a.price)) / (a.original_price || 1);
         const discB = ((b.original_price || b.price) - (b.expected_price || b.price)) / (b.original_price || 1);
         return discB - discA;
@@ -642,6 +666,7 @@ export default function BooksPage() {
                   className="bg-transparent font-bold text-slate-800 focus:outline-hidden cursor-pointer"
                 >
                   <option value="featured">Featured</option>
+                  <option value="trending">Trending &amp; Bestsellers</option>
                   <option value="price_asc">Price: Low to High</option>
                   <option value="price_desc">Price: High to Low</option>
                   <option value="discount">Biggest Savings</option>

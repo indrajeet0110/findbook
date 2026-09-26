@@ -8,13 +8,15 @@ const addressSchema = new mongoose.Schema({
   },
   tag: {
     type: String,
-    enum: ['home', 'work', 'college', 'other'],
-    default: 'home'
+    default: ''
   },
-  type: {
-    type: String,
-    enum: ['HOME', 'WORK', 'COLLEGE', 'OTHER'],
-    default: 'HOME'
+  is_primary: {
+    type: Boolean,
+    default: false
+  },
+  is_default: {
+    type: Boolean,
+    default: false
   },
   address: {
     type: String,
@@ -55,29 +57,37 @@ const addressSchema = new mongoose.Schema({
   },
   longitude: {
     type: Number
-  },
-  is_default: {
-    type: Boolean,
-    default: false
   }
 }, {
   timestamps: true
 });
 
-// Auto-sync address and address_line & build formatted_address if missing
+// Auto-sync address and address_line & build formatted_address if missing & sync is_primary
 addressSchema.pre('save', function (next) {
   if (this.address && !this.address_line) this.address_line = this.address;
   if (this.address_line && !this.address) this.address = this.address_line;
 
-  if (this.tag && !this.type) this.type = this.tag.toUpperCase();
-  if (this.type && !this.tag) this.tag = this.type.toLowerCase();
+  // Whenever an address is primary tagged, is_default MUST become true!
+  if (this.is_primary || this.is_default || this.tag === 'primary') {
+    this.is_primary = true;
+    this.is_default = true;
+    this.tag = 'primary';
+  } else {
+    this.is_primary = false;
+    this.is_default = false;
+    this.tag = '';
+  }
 
   if (!this.formatted_address && this.city && this.pincode) {
     const areaPart = this.area ? `${this.area}, ` : '';
-    this.formatted_address = `${areaPart}${this.city} - ${this.pincode}`;
+    const geoPart = (this.longitude !== undefined && this.latitude !== undefined && this.longitude !== null && this.latitude !== null)
+      ? ` (${Number(this.longitude).toFixed(4)}, ${Number(this.latitude).toFixed(4)})`
+      : '';
+    this.formatted_address = `${areaPart}${this.city} - ${this.pincode}${geoPart}`;
   }
 
   if (typeof next === 'function') next();
 });
 
 export default mongoose.model('Address', addressSchema);
+

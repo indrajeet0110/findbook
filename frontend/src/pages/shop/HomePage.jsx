@@ -26,7 +26,9 @@ export default function HomePage() {
     }
   }, [user, navigate]);
 
-  const [books, setBooks] = useState([]);
+  const [trendingBooks, setTrendingBooks] = useState([]);
+  const [resellBooks, setResellBooks] = useState([]);
+  const [newBooks, setNewBooks] = useState([]);
   const [categories, setCategories] = useState([]);
   const [isLoadingBooks, setIsLoadingBooks] = useState(true);
   const [activeSlide, setActiveSlide] = useState(0);
@@ -40,7 +42,7 @@ export default function HomePage() {
       highlight: 'Minimum Price',
       subtitle: 'India\'s verified marketplace for curriculum, college, and entrance exam books. 100% genuine condition guarantee.',
       primaryBtn: 'Shop Bestsellers',
-      primaryPath: '/books',
+      primaryPath: '/books?sort=trending',
       secondaryBtn: 'Sell Your Books',
       secondaryPath: '/sell-books',
       gradient: 'from-[#08343A] via-[#0B444C] to-[#08343A]',
@@ -66,7 +68,7 @@ export default function HomePage() {
       primaryBtn: 'Explore Catalog',
       primaryPath: '/books',
       secondaryBtn: 'Browse Resell Deals',
-      secondaryPath: '/books',
+      secondaryPath: '/books?type=reseller',
       gradient: 'from-[#0B393E] via-[#105963] to-[#08343A]',
       accentColor: 'text-[#F39800]'
     }
@@ -80,20 +82,66 @@ export default function HomePage() {
     return () => clearInterval(timer);
   }, [heroSlides.length]);
 
-  // Fetch real books & categories strictly from MongoDB backend API
+  // Fetch real books strictly segregated based on section tags from MongoDB backend
   useEffect(() => {
     async function loadCatalog() {
       try {
         setIsLoadingBooks(true);
-        const [booksRes, catRes] = await Promise.all([
-          cachedFetch('http://localhost:5000/api/books', {}, { ttl: 180, tag: 'books' }),
+
+        // Fetch each section strictly based on its tag and category in parallel
+        const [trendingRes, academicRes, resellRes, catRes] = await Promise.all([
+          cachedFetch('http://localhost:5000/api/books?tag=trending&sort=trending&limit=10', {}, { ttl: 60, tag: 'books' }),
+          cachedFetch('http://localhost:5000/api/books?category=academic&limit=10', {}, { ttl: 60, tag: 'books' }),
+          cachedFetch('http://localhost:5000/api/books?tag=reseller&book_type=reseller&limit=10', {}, { ttl: 60, tag: 'books' }),
           cachedFetch('http://localhost:5000/api/categories', {}, { ttl: 600, tag: 'categories' })
         ]);
 
-        const booksList = Array.isArray(booksRes) ? booksRes : (booksRes?.data || []);
+        const trendingList = Array.isArray(trendingRes) ? trendingRes : (trendingRes?.data || []);
+        const academicList = Array.isArray(academicRes) ? academicRes : (academicRes?.data || []);
+        const resellList = Array.isArray(resellRes) ? resellRes : (resellRes?.data || []);
         const catsList = Array.isArray(catRes) ? catRes : (catRes?.data || []);
 
-        setBooks(booksList);
+        // Strict academic category validator: rejects comics, fiction, novels
+        const isAcademicBook = (b) => {
+          if (!b) return false;
+          const catName = (b.category_id?.name || b.category_name || b.category || '').toLowerCase();
+          const catSlug = (b.category_id?.slug || '').toLowerCase();
+          const parentName = (b.category_id?.parent_id?.name || '').toLowerCase();
+          const tags = Array.isArray(b.tags) ? b.tags.map(t => String(t).toLowerCase()) : [];
+
+          // Explicitly reject comics, graphic novels, manga, fiction
+          const isComicOrFiction = 
+            catName.includes('comic') || catSlug.includes('comic') ||
+            catName.includes('fiction') || catSlug.includes('fiction') ||
+            parentName.includes('comic') || parentName.includes('fiction') ||
+            tags.includes('comic') || tags.includes('comics') || tags.includes('fiction');
+
+          if (isComicOrFiction) return false;
+
+          return (
+            catName.includes('academic') ||
+            catName.includes('education') ||
+            catName.includes('engineering') ||
+            catName.includes('school') ||
+            catName.includes('college') ||
+            catName.includes('curriculum') ||
+            catSlug.includes('academic') ||
+            parentName.includes('academic') ||
+            tags.includes('academic') ||
+            tags.includes('curriculum') ||
+            tags.includes('textbook')
+          );
+        };
+
+        const verifiedAcademicBooks = academicList.filter(isAcademicBook);
+        const brandNewAcademic = verifiedAcademicBooks.filter(b => (b.book_type || '').toLowerCase() === 'new');
+        const displayAcademicBooks = brandNewAcademic.length > 0 ? brandNewAcademic : verifiedAcademicBooks;
+
+        const verifiedResellBooks = resellList.filter(b => (b.book_type || 'reseller').toLowerCase() === 'reseller');
+
+        setTrendingBooks(trendingList.slice(0, 5));
+        setNewBooks(displayAcademicBooks.slice(0, 5));
+        setResellBooks(verifiedResellBooks.slice(0, 5));
         setCategories(catsList);
       } catch (err) {
         console.warn('Failed to load books catalog on home:', err);
@@ -103,11 +151,6 @@ export default function HomePage() {
     }
     loadCatalog();
   }, []);
-
-  // Filter book segments strictly based on real database records
-  const trendingBooks = books.slice(0, 5);
-  const resellBooks = books.filter(b => (b.book_type || 'reseller').toLowerCase() === 'reseller').slice(0, 5);
-  const newBooks = books.filter(b => (b.book_type || 'reseller').toLowerCase() === 'new').slice(0, 5);
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800 flex flex-col font-sans">
@@ -284,10 +327,10 @@ export default function HomePage() {
             <h2 className="text-2xl font-black text-[#0B393E]">Trending &amp; Bestsellers</h2>
           </div>
           <button
-            onClick={() => navigate('/books')}
+            onClick={() => navigate('/books?sort=trending')}
             className="text-xs font-extrabold text-[#0B444C] hover:text-[#F39800] transition flex items-center gap-1 cursor-pointer"
           >
-            View all books <ChevronRight className="w-4 h-4" />
+            View all bestsellers <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
@@ -333,7 +376,7 @@ export default function HomePage() {
               <h2 className="text-2xl font-black text-[#0B393E] pt-1">Verified Pre-Owned Textbooks</h2>
             </div>
             <button
-              onClick={() => navigate('/books')}
+              onClick={() => navigate('/books?type=reseller')}
               className="text-xs font-extrabold text-[#0B444C] hover:text-[#F39800] transition flex items-center gap-1 cursor-pointer"
             >
               View all pre-owned <ChevronRight className="w-4 h-4" />
@@ -399,19 +442,19 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 7. Section: Fresh New Arrivals - Real Database Records */}
+      {/* 7. Section: Academic Editions - Strictly Academic Category */}
       {newBooks.length > 0 && (
         <section className="py-12 px-4 max-w-[1360px] mx-auto w-full space-y-6">
           <div className="flex items-center justify-between border-b border-slate-200 pb-4">
             <div>
-              <span className="text-[11px] font-black uppercase tracking-wider text-blue-700">Fresh Stock</span>
+              <span className="text-[11px] font-black uppercase tracking-wider text-[#0B444C]">Curriculum &amp; Higher Education</span>
               <h2 className="text-2xl font-black text-[#0B393E]">Brand New Academic Editions</h2>
             </div>
             <button
-              onClick={() => navigate('/books')}
+              onClick={() => navigate('/books?category=academic')}
               className="text-xs font-extrabold text-[#0B444C] hover:text-[#F39800] transition flex items-center gap-1 cursor-pointer"
             >
-              View all new books <ChevronRight className="w-4 h-4" />
+              View all academic books <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 

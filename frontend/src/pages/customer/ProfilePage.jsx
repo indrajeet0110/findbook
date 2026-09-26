@@ -34,12 +34,18 @@ export default function ProfilePage() {
   // Add Address Modal State
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [isSavingAddress, setIsSavingAddress] = useState(false);
+  const [isDetectingGps, setIsDetectingGps] = useState(false);
   const [addressFormData, setAddressFormData] = useState({
-    pincode: '',
-    state: '',
+    area: '',
     city: '',
+    state: '',
+    pincode: '',
     address: '',
-    type: 'HOME',
+    address_line: '',
+    formatted_address: '',
+    latitude: null,
+    longitude: null,
+    is_primary: false,
     is_default: false
   });
 
@@ -157,6 +163,60 @@ export default function ProfilePage() {
     }
   };
 
+  // Live GPS Reverse Geocoding via TomTom API
+  const handleDetectGps = () => {
+    if (!navigator.geolocation) {
+      showToast('Geolocation is not supported by your browser', 'orange');
+      return;
+    }
+    setIsDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        try {
+          const geoRes = await fetch('http://localhost:5000/api/hub/geocode/reverse', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ latitude, longitude })
+          });
+          const geoData = await geoRes.json();
+
+          if (geoData.success && geoData.data) {
+            const resolved = geoData.data;
+            const areaName = resolved.area || '';
+            const cityName = resolved.city || '';
+            const stateName = resolved.state || '';
+            const pin = resolved.pincode || '';
+            const gpsFormatted = `${areaName ? areaName + ', ' : ''}${cityName} - ${pin} (${longitude.toFixed(4)}, ${latitude.toFixed(4)})`;
+
+            setAddressFormData(prev => ({
+              ...prev,
+              latitude,
+              longitude,
+              area: areaName,
+              city: cityName,
+              state: stateName,
+              pincode: pin,
+              address: prev.address || '',
+              address_line: prev.address_line || '',
+              formatted_address: gpsFormatted
+            }));
+            showToast('📍 Location details filled', 'teal');
+          }
+        } catch (e) {
+          showToast('Failed to reverse geocode live location', 'orange');
+        } finally {
+          setIsDetectingGps(false);
+        }
+      },
+      () => {
+        setIsDetectingGps(false);
+        showToast('Location permission denied or unavailable', 'orange');
+      },
+      { timeout: 10000 }
+    );
+  };
+
   // Address Handlers
   const handleSaveAddress = async (e) => {
     e.preventDefault();
@@ -168,26 +228,50 @@ export default function ProfilePage() {
     try {
       setIsSavingAddress(true);
       const token = accessToken || getCookie('accessToken') || getCookie('token');
+      const isFirst = myAddresses.length === 0;
+      const geoPart = (addressFormData.longitude !== null && addressFormData.latitude !== null && addressFormData.longitude !== undefined && addressFormData.latitude !== undefined)
+        ? ` (${Number(addressFormData.longitude).toFixed(4)}, ${Number(addressFormData.latitude).toFixed(4)})`
+        : '';
+      const formatted = addressFormData.formatted_address || `${addressFormData.area ? addressFormData.area.trim() + ', ' : ''}${addressFormData.city.trim()} - ${addressFormData.pincode.trim()}${geoPart}`;
+
       const res = await fetch('http://localhost:5000/api/addresses', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify(addressFormData)
+        body: JSON.stringify({
+          area: addressFormData.area ? addressFormData.area.trim() : '',
+          city: addressFormData.city.trim(),
+          state: addressFormData.state.trim(),
+          pincode: addressFormData.pincode.trim(),
+          address: addressFormData.address.trim(),
+          address_line: addressFormData.address_line ? addressFormData.address_line.trim() : addressFormData.address.trim(),
+          formatted_address: formatted,
+          latitude: addressFormData.latitude ? Number(addressFormData.latitude) : undefined,
+          longitude: addressFormData.longitude ? Number(addressFormData.longitude) : undefined,
+          is_primary: isFirst,
+          is_default: isFirst,
+          tag: isFirst ? 'primary' : ''
+        })
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Failed to add address');
 
-      showToast('New address saved successfully!', 'teal');
+      showToast(isFirst ? '🌟 Primary address saved successfully!' : 'New address saved successfully!', 'teal');
       setIsAddressModalOpen(false);
       setAddressFormData({
-        pincode: '',
-        state: '',
+        area: '',
         city: '',
+        state: '',
+        pincode: '',
         address: '',
-        type: 'HOME',
+        address_line: '',
+        formatted_address: '',
+        latitude: null,
+        longitude: null,
+        is_primary: false,
         is_default: false
       });
       loadProfileData();
@@ -195,6 +279,21 @@ export default function ProfilePage() {
       showToast(err.message || 'Failed to add address', 'orange');
     } finally {
       setIsSavingAddress(false);
+    }
+  };
+
+  const handleSetPrimaryAddress = async (id) => {
+    try {
+      const token = accessToken || getCookie('accessToken') || getCookie('token');
+      const res = await fetch(`http://localhost:5000/api/addresses/${id}/primary`, {
+        method: 'PUT',
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+      });
+      if (!res.ok) throw new Error('Failed to update primary address');
+      showToast('Set as Primary address! 🌟', 'teal');
+      loadProfileData();
+    } catch (err) {
+      showToast(err.message || 'Failed to update primary address', 'orange');
     }
   };
 
@@ -538,26 +637,45 @@ export default function ProfilePage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {myAddresses.map((addr) => (
-                    <div key={addr._id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2 text-xs relative flex flex-col justify-between">
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-slate-900 uppercase tracking-wider text-[11px] bg-slate-200 px-2 py-0.5 rounded">
-                            {addr.type || 'HOME'}
-                          </span>
-                          <button
-                            onClick={() => handleDeleteAddress(addr._id)}
-                            className="text-slate-400 hover:text-rose-600 transition p-1"
-                            title="Delete Address"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                  {myAddresses.map((addr) => {
+                    const isPrimary = Boolean(addr.is_primary || addr.is_default || addr.tag === 'primary');
+                    return (
+                      <div key={addr._id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2 text-xs relative flex flex-col justify-between">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between">
+                            {isPrimary ? (
+                              <span className="font-black text-white text-[10px] bg-[#0B444C] px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                                PRIMARY
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleSetPrimaryAddress(addr._id)}
+                                className="text-[11px] font-bold text-slate-500 hover:text-[#0B444C] hover:underline cursor-pointer"
+                              >
+                                Set as Primary
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleDeleteAddress(addr._id)}
+                              className="text-slate-400 hover:text-rose-600 transition p-1 cursor-pointer"
+                              title="Delete Address"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="font-bold text-slate-800 pt-1">{addr.address || addr.address_line}</div>
+                          <div className="text-slate-500 font-medium">{[addr.area, addr.city, addr.state].filter(Boolean).join(', ')} &ndash; <span className="font-bold text-slate-700">{addr.pincode}</span></div>
+                          {addr.formatted_address && (
+                            <div className="text-[10px] text-teal-800 bg-teal-50 px-2 py-1 rounded-md border border-teal-100 flex items-center gap-1 font-mono">
+                              <MapPin className="w-3 h-3 text-teal-600 shrink-0" />
+                              <span className="truncate">{addr.formatted_address}</span>
+                            </div>
+                          )}
                         </div>
-                        <div className="font-medium text-slate-800 pt-1">{addr.address}</div>
-                        <div className="text-slate-500">{addr.city}, {addr.state} - {addr.pincode}</div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -668,40 +786,65 @@ export default function ProfilePage() {
       {isAddressModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-3 gap-2">
               <div className="flex items-center gap-2">
                 <MapPin className="w-5 h-5 text-[#0B444C]" />
                 <h3 className="font-extrabold text-base text-slate-900">Add New Saved Address</h3>
               </div>
-              <button
-                onClick={() => setIsAddressModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={handleDetectGps}
+                  disabled={isDetectingGps}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold bg-teal-50 text-[#0B444C] border border-teal-200 hover:bg-teal-100 px-3 py-1.5 rounded-xl transition cursor-pointer disabled:opacity-50 shadow-2xs"
+                >
+                  <Truck className="w-3.5 h-3.5 text-teal-600 animate-bounce" />
+                  {isDetectingGps ? 'Detecting GPS...' : '📍 Use Current Location (GPS)'}
+                </button>
+                <button
+                  onClick={() => setIsAddressModalOpen(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
+
             <form onSubmit={handleSaveAddress} className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">House No., Flat, Building, Street *</label>
-                <input
-                  type="text"
-                  value={addressFormData.address}
-                  onChange={(e) => setAddressFormData({ ...addressFormData, address: e.target.value })}
-                  placeholder="e.g. Flat 301, Silver Tower, Sector 45"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
-                  required
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Area / Locality</label>
+                  <input
+                    type="text"
+                    value={addressFormData.area}
+                    onChange={(e) => setAddressFormData({ ...addressFormData, area: e.target.value })}
+                    placeholder="e.g. Navrangpura"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Pincode *</label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={addressFormData.pincode}
+                    onChange={(e) => setAddressFormData({ ...addressFormData, pincode: e.target.value.replace(/\D/g, '') })}
+                    placeholder="e.g. 380009"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
+                    required
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">City *</label>
                   <input
                     type="text"
                     value={addressFormData.city}
                     onChange={(e) => setAddressFormData({ ...addressFormData, city: e.target.value })}
-                    placeholder="e.g. Noida"
+                    placeholder="e.g. Ahmedabad"
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
                     required
                   />
@@ -712,19 +855,7 @@ export default function ProfilePage() {
                     type="text"
                     value={addressFormData.state}
                     onChange={(e) => setAddressFormData({ ...addressFormData, state: e.target.value })}
-                    placeholder="e.g. Uttar Pradesh"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
-                    required
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Pincode *</label>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={addressFormData.pincode}
-                    onChange={(e) => setAddressFormData({ ...addressFormData, pincode: e.target.value.replace(/\D/g, '') })}
-                    placeholder="6 digits"
+                    placeholder="e.g. Gujarat"
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
                     required
                   />
@@ -732,23 +863,34 @@ export default function ProfilePage() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">Address Type</label>
-                <div className="flex gap-4 pt-1">
-                  {['HOME', 'WORK', 'OTHER'].map(type => (
-                    <label key={type} className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                      <input
-                        type="radio"
-                        name="addrType"
-                        value={type}
-                        checked={addressFormData.type === type}
-                        onChange={(e) => setAddressFormData({ ...addressFormData, type: e.target.value })}
-                        className="accent-[#0B444C]"
-                      />
-                      <span>{type}</span>
-                    </label>
-                  ))}
-                </div>
+                <label className="text-xs font-bold text-slate-700">House No., Flat, Building, Street *</label>
+                <input
+                  type="text"
+                  value={addressFormData.address}
+                  onChange={(e) => setAddressFormData({ ...addressFormData, address: e.target.value })}
+                  placeholder="e.g. Flat 301, Silver Tower"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
+                  required
+                />
               </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Road name, Colony, Landmark</label>
+                <input
+                  type="text"
+                  value={addressFormData.address_line}
+                  onChange={(e) => setAddressFormData({ ...addressFormData, address_line: e.target.value })}
+                  placeholder="e.g. Near City Center Metro"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
+                />
+              </div>
+
+              {myAddresses.length === 0 && (
+                <div className="text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-200/90 rounded-xl px-3 py-2 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-teal-600 shrink-0"></span>
+                  <span>⭐ First Address: This will automatically be saved as your <strong>Primary Address</strong> (is_default: true).</span>
+                </div>
+              )}
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button

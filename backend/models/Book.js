@@ -73,6 +73,18 @@ const bookSchema = new mongoose.Schema({
   rating: {
     type: String,
     default: '0.0★'
+  },
+  tags: {
+    type: [String],
+    default: []
+  },
+  is_bestseller: {
+    type: Boolean,
+    default: false
+  },
+  is_trending: {
+    type: Boolean,
+    default: false
   }
 }, {
   timestamps: true
