@@ -50,65 +50,65 @@ function calculateAlongTrackDistanceKm(hubLat, hubLon, anchorLat, anchorLon, sto
   return isNaN(dat) ? d13 : dat;
 }
 
-// Reference Coordinates for Ahmedabad Neighborhoods (Fallback when GPS is not supplied in order)
-const AHMEDABAD_AREAS = {
-  // Central Hub Origin
-  'navrangpura': { lat: 23.0373, lon: 72.5524, name: 'Navrangpura' },
-  'university': { lat: 23.0380, lon: 72.5480, name: 'Gujarat University' },
-  'c.g. road': { lat: 23.0290, lon: 72.5560, name: 'C.G. Road' },
-  'cg road': { lat: 23.0290, lon: 72.5560, name: 'C.G. Road' },
-  'panjrapole': { lat: 23.0260, lon: 72.5420, name: 'Panjrapole' },
-  'ellisbridge': { lat: 23.0210, lon: 72.5710, name: 'Ellisbridge' },
-  'ashram road': { lat: 23.0340, lon: 72.5710, name: 'Ashram Road' },
-  'paldi': { lat: 23.0120, lon: 72.5620, name: 'Paldi' },
+// Reference Coordinates & Pincodes for Ahmedabad Neighborhoods
+export const AHMEDABAD_AREAS = {
+  // Central Origin
+  'navrangpura': { lat: 23.0373, lon: 72.5524, name: 'Navrangpura', pincode: '380009' },
+  'university': { lat: 23.0380, lon: 72.5480, name: 'Gujarat University', pincode: '380009' },
+  'c.g. road': { lat: 23.0290, lon: 72.5560, name: 'C.G. Road', pincode: '380006' },
+  'cg road': { lat: 23.0290, lon: 72.5560, name: 'C.G. Road', pincode: '380006' },
+  'panjrapole': { lat: 23.0260, lon: 72.5420, name: 'Panjrapole', pincode: '380015' },
+  'ellisbridge': { lat: 23.0210, lon: 72.5710, name: 'Ellisbridge', pincode: '380006' },
+  'ashram road': { lat: 23.0340, lon: 72.5710, name: 'Ashram Road', pincode: '380009' },
+  'paldi': { lat: 23.0120, lon: 72.5620, name: 'Paldi', pincode: '380007' },
 
   // North Axis
-  'naranpura': { lat: 23.0560, lon: 72.5510, name: 'Naranpura' },
-  'akhbarnagar': { lat: 23.0640, lon: 72.5530, name: 'Akhbarnagar' },
-  'wadaj': { lat: 23.0600, lon: 72.5680, name: 'Wadaj' },
-  'ranip': { lat: 23.0780, lon: 72.5660, name: 'Ranip' },
-  'ghatlodiya': { lat: 23.0670, lon: 72.5350, name: 'Ghatlodiya' },
-  'chandlodiya': { lat: 23.0790, lon: 72.5410, name: 'Chandlodiya' },
-  'nirnay nagar': { lat: 23.0760, lon: 72.5500, name: 'Nirnay Nagar' },
-  'nirnaynagar': { lat: 23.0760, lon: 72.5500, name: 'Nirnay Nagar' },
-  'gota': { lat: 23.1030, lon: 72.5320, name: 'Gota' },
-  'chandkheda': { lat: 23.1110, lon: 72.5850, name: 'Chandkheda' },
-  'motera': { lat: 23.1020, lon: 72.5970, name: 'Motera' },
-  'sabarmati': { lat: 23.0830, lon: 72.5890, name: 'Sabarmati' },
+  'naranpura': { lat: 23.0560, lon: 72.5510, name: 'Naranpura', pincode: '380013' },
+  'akhbarnagar': { lat: 23.0640, lon: 72.5530, name: 'Akhbarnagar', pincode: '380013' },
+  'wadaj': { lat: 23.0600, lon: 72.5680, name: 'Wadaj', pincode: '380013' },
+  'ranip': { lat: 23.0780, lon: 72.5660, name: 'Ranip', pincode: '382470' },
+  'ghatlodiya': { lat: 23.0670, lon: 72.5350, name: 'Ghatlodiya', pincode: '380061' },
+  'chandlodiya': { lat: 23.0790, lon: 72.5410, name: 'Chandlodiya', pincode: '382481' },
+  'nirnay nagar': { lat: 23.0760, lon: 72.5500, name: 'Nirnay Nagar', pincode: '380013' },
+  'nirnaynagar': { lat: 23.0760, lon: 72.5500, name: 'Nirnay Nagar', pincode: '380013' },
+  'gota': { lat: 23.1030, lon: 72.5320, name: 'Gota', pincode: '382481' },
+  'chandkheda': { lat: 23.1110, lon: 72.5850, name: 'Chandkheda', pincode: '382424' },
+  'motera': { lat: 23.1020, lon: 72.5970, name: 'Motera', pincode: '380005' },
+  'sabarmati': { lat: 23.0830, lon: 72.5890, name: 'Sabarmati', pincode: '380005' },
 
   // South / South-West Axis
-  'ambawadi': { lat: 23.0210, lon: 72.5410, name: 'Ambawadi' },
-  'polytechnic': { lat: 23.0240, lon: 72.5440, name: 'Polytechnic' },
-  'nehrunagar': { lat: 23.0180, lon: 72.5370, name: 'Nehrunagar' },
-  'satellite': { lat: 23.0270, lon: 72.5180, name: 'Satellite' },
-  'vastrapur': { lat: 23.0350, lon: 72.5280, name: 'Vastrapur' },
-  'bodakdev': { lat: 23.0390, lon: 72.5110, name: 'Bodakdev' },
-  'shyamal': { lat: 23.0130, lon: 72.5210, name: 'Shyamal' },
-  'jodhpur': { lat: 23.0180, lon: 72.5150, name: 'Jodhpur Cross Road' },
-  'anandnagar': { lat: 23.0120, lon: 72.5140, name: 'Anandnagar' },
-  'prahladnagar': { lat: 23.0070, lon: 72.5080, name: 'Prahladnagar' },
-  'prahlad nagar': { lat: 23.0070, lon: 72.5080, name: 'Prahladnagar' },
-  'vejalpur': { lat: 23.0040, lon: 72.5210, name: 'Vejalpur' },
-  'makarba': { lat: 22.9960, lon: 72.5020, name: 'Makarba' },
-  'sarkhej': { lat: 22.9850, lon: 72.4980, name: 'Sarkhej' },
+  'ambawadi': { lat: 23.0210, lon: 72.5410, name: 'Ambawadi', pincode: '380015' },
+  'polytechnic': { lat: 23.0240, lon: 72.5440, name: 'Polytechnic', pincode: '380015' },
+  'nehrunagar': { lat: 23.0180, lon: 72.5370, name: 'Nehrunagar', pincode: '380015' },
+  'satellite': { lat: 23.0270, lon: 72.5180, name: 'Satellite', pincode: '380015' },
+  'vastrapur': { lat: 23.0350, lon: 72.5280, name: 'Vastrapur', pincode: '380015' },
+  'bodakdev': { lat: 23.0390, lon: 72.5110, name: 'Bodakdev', pincode: '380054' },
+  'shyamal': { lat: 23.0130, lon: 72.5210, name: 'Shyamal', pincode: '380015' },
+  'jodhpur': { lat: 23.0180, lon: 72.5150, name: 'Jodhpur Cross Road', pincode: '380015' },
+  'anandnagar': { lat: 23.0120, lon: 72.5140, name: 'Anandnagar', pincode: '380015' },
+  'prahladnagar': { lat: 23.0070, lon: 72.5080, name: 'Prahladnagar', pincode: '380015' },
+  'prahlad nagar': { lat: 23.0070, lon: 72.5080, name: 'Prahladnagar', pincode: '380015' },
+  'vejalpur': { lat: 23.0040, lon: 72.5210, name: 'Vejalpur', pincode: '380051' },
+  'makarba': { lat: 22.9960, lon: 72.5020, name: 'Makarba', pincode: '380051' },
+  'sarkhej': { lat: 22.9850, lon: 72.4980, name: 'Sarkhej', pincode: '382210' },
 
   // West Axis
-  'thaltej': { lat: 23.0530, lon: 72.5080, name: 'Thaltej' },
-  'sola': { lat: 23.0750, lon: 72.5180, name: 'Sola' },
-  'science city': { lat: 23.0790, lon: 72.5030, name: 'Science City' },
-  'bopal': { lat: 23.0330, lon: 72.4720, name: 'Bopal' },
-  'south bopal': { lat: 23.0210, lon: 72.4680, name: 'South Bopal' },
-  'shela': { lat: 23.0110, lon: 72.4550, name: 'Shela' },
+  'thaltej': { lat: 23.0530, lon: 72.5080, name: 'Thaltej', pincode: '380059' },
+  'sola': { lat: 23.0750, lon: 72.5180, name: 'Sola', pincode: '380060' },
+  'science city': { lat: 23.0790, lon: 72.5030, name: 'Science City', pincode: '380060' },
+  'bopal': { lat: 23.0330, lon: 72.4720, name: 'Bopal', pincode: '380058' },
+  'south bopal': { lat: 23.0210, lon: 72.4680, name: 'South Bopal', pincode: '380058' },
+  'shela': { lat: 23.0110, lon: 72.4550, name: 'Shela', pincode: '380058' },
 
   // East Axis
-  'kankaria': { lat: 23.0060, lon: 72.5990, name: 'Kankaria' },
-  'maninagar': { lat: 22.9980, lon: 72.6020, name: 'Maninagar' },
-  'khokhra': { lat: 22.9990, lon: 72.6210, name: 'Khokhra' },
-  'bapunagar': { lat: 23.0420, lon: 72.6350, name: 'Bapunagar' },
-  'naroda': { lat: 23.0720, lon: 72.6580, name: 'Naroda' },
-  'nikol': { lat: 23.0490, lon: 72.6680, name: 'Nikol' },
-  'odhav': { lat: 23.0180, lon: 72.6640, name: 'Odhav' },
-  'vastral': { lat: 23.0010, lon: 72.6520, name: 'Vastral' }
+  'kankaria': { lat: 23.0060, lon: 72.5990, name: 'Kankaria', pincode: '380022' },
+  'maninagar': { lat: 22.9980, lon: 72.6020, name: 'Maninagar', pincode: '380008' },
+  'khokhra': { lat: 22.9990, lon: 72.6210, name: 'Khokhra', pincode: '380008' },
+  'bapunagar': { lat: 23.0420, lon: 72.6350, name: 'Bapunagar', pincode: '380024' },
+  'naroda': { lat: 23.0720, lon: 72.6580, name: 'Naroda', pincode: '382330' },
+  'nikol': { lat: 23.0490, lon: 72.6680, name: 'Nikol', pincode: '382350' },
+  'odhav': { lat: 23.0180, lon: 72.6640, name: 'Odhav', pincode: '382415' },
+  'vastral': { lat: 23.0010, lon: 72.6520, name: 'Vastral', pincode: '382418' }
 };
 
 // Resolves GPS coordinates for ANY order location dynamically across Ahmedabad city
@@ -248,40 +248,136 @@ export const reverseGeocodeTomTom = async (req, res) => {
     const lon = Number(longitude);
     const apiKey = getTomTomApiKey();
 
-    let area = 'Navrangpura';
-    let city = 'Ahmedabad';
-    let state = 'Gujarat';
-    let pincode = '380009';
+    let area = '';
+    let city = '';
+    let state = '';
+    let pincode = '';
+    let freeformAddress = '';
 
+    // 1. Primary: TomTom Reverse Geocode API
     if (apiKey) {
       try {
         const url = `https://api.tomtom.com/search/2/reverseGeocode/${lat},${lon}.json?key=${apiKey}&radius=1000`;
         const tomtomRes = await fetch(url);
-        const data = await tomtomRes.json();
+        if (tomtomRes.ok) {
+          const data = await tomtomRes.json();
 
-        if (data.addresses && data.addresses.length > 0) {
-          const addr = data.addresses[0].address;
-          area = addr.municipalitySubdivision || addr.neighbourhood || addr.localName || area;
-          city = addr.municipality || city;
-          state = addr.countrySubdivision || state;
-          pincode = addr.postalCode || pincode;
+          if (data.addresses && data.addresses.length > 0) {
+            const addr = data.addresses[0].address;
+            freeformAddress = addr.freeformAddress || '';
+            const freeformParts = freeformAddress.split(',').map(s => s.trim());
+            
+            // Extract most specific area / locality
+            area = addr.municipalitySubdivision || addr.neighbourhood || addr.subdivision || '';
+            
+            if (addr.municipality) city = addr.municipality;
+            if (!city && addr.countrySecondarySubdivision) city = addr.countrySecondarySubdivision;
+            if (addr.countrySubdivisionName || addr.countrySubdivision) state = addr.countrySubdivisionName || addr.countrySubdivision;
+            if (addr.postalCode) pincode = addr.postalCode;
+
+            // Extract pincode from freeformAddress if missing
+            if (!pincode && freeformAddress) {
+              const pinMatch = freeformAddress.match(/\b([1-9][0-9]{5})\b/);
+              if (pinMatch) pincode = pinMatch[1];
+            }
+
+            // Extract area from freeform parts if still empty
+            if (!area && freeformParts.length > 0) {
+              for (const part of freeformParts) {
+                const clean = part.replace(/\b[1-9][0-9]{5}\b/g, '').replace(/India/gi, '').trim();
+                if (clean && clean.toLowerCase() !== (city || '').toLowerCase() && clean.toLowerCase() !== (state || '').toLowerCase()) {
+                  area = clean;
+                  break;
+                }
+              }
+            }
+
+            if (!area && addr.streetName && !addr.streetName.toLowerCase().includes('highway')) {
+              area = addr.streetName;
+            }
+            if (!area && addr.localName && addr.localName.toLowerCase() !== (city || '').toLowerCase()) {
+              area = addr.localName;
+            }
+          }
         }
       } catch (tomtomErr) {
-        console.warn('TomTom reverse geocode fetch failed, using fallback:', tomtomErr);
+        console.warn('TomTom reverse geocode fetch error:', tomtomErr.message);
       }
     }
 
-    const formatted_address = `${area}, ${city} - ${pincode}`;
+    // 2. High-Accuracy Fallback: OpenStreetMap Nominatim API if area, city, or pincode missing
+    if (!area || !pincode || !city) {
+      try {
+        const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1`;
+        const nomRes = await fetch(nomUrl, {
+          headers: { 'User-Agent': 'FindBooks-App/1.0 (support@findbooks.in)' }
+        });
+        if (nomRes.ok) {
+          const nomData = await nomRes.json();
+          if (nomData && nomData.address) {
+            const a = nomData.address;
+            const detectedArea = a.suburb || a.neighbourhood || a.residential || a.city_district || a.quarter || a.village || a.town || a.road;
+            if (detectedArea && (!area || area.toLowerCase() === (city || '').toLowerCase())) {
+              area = detectedArea;
+            }
+            if (!city) {
+              city = a.city || a.town || a.village || a.county || a.state_district || '';
+            }
+            if (!state && a.state) state = a.state;
+            if (!pincode) {
+              if (a.postcode) {
+                pincode = a.postcode.replace(/\D/g, '').slice(0, 6);
+              } else if (nomData.display_name) {
+                const pinMatch = nomData.display_name.match(/\b([1-9][0-9]{5})\b/);
+                if (pinMatch) pincode = pinMatch[1];
+              }
+            }
+            if (!freeformAddress && nomData.display_name) {
+              freeformAddress = nomData.display_name;
+            }
+          }
+        }
+      } catch (nomErr) {
+        console.warn('Nominatim fallback error:', nomErr.message);
+      }
+    }
+
+    // 3. Local Nearest Neighborhood Matcher from known city areas ONLY if area is still empty
+    if (!area) {
+      let minDistance = Infinity;
+      let nearestAreaName = '';
+      let nearestPin = '';
+      for (const [key, val] of Object.entries(AHMEDABAD_AREAS)) {
+        const dist = Math.hypot(val.lat - lat, val.lon - lon);
+        if (dist < minDistance) {
+          minDistance = dist;
+          nearestAreaName = val.name;
+          nearestPin = val.pincode || '';
+        }
+      }
+      if (nearestAreaName && minDistance < 0.05) { // ~5km threshold
+        area = nearestAreaName;
+        if (!pincode && nearestPin) {
+          pincode = nearestPin;
+        }
+      }
+    }
+
+    // City and State are strictly fixed as per requirement
+    city = 'Ahmedabad';
+    state = 'Gujarat';
+
+    const formatted_address = freeformAddress || `${area ? area + ', ' : ''}${city}, ${state}${pincode ? ' - ' + pincode : ''}`;
 
     res.json({
       success: true,
       data: {
         latitude: lat,
         longitude: lon,
-        area,
-        city,
-        state,
-        pincode,
+        area: area || '',
+        city: city || '',
+        state: state || '',
+        pincode: pincode || '',
         formatted_address
       }
     });
@@ -334,11 +430,17 @@ export const calculateDistance = async (req, res) => {
       distanceKm = calculateHaversineKm(hubLat, hubLon, targetLat, targetLon);
     }
 
-    // Determine zone based on calculated distance
-    let zoneId = 'zone_local';
-    if (distanceKm > 25) zoneId = 'zone_intercity';
-    else if (distanceKm > 12) zoneId = 'zone_outer';
-    else if (distanceKm > 5) zoneId = 'zone_city';
+    // Calculate dynamic delivery fee and ETA directly from TomTom driving distance
+    const baseFee = 35; // Base fee for first 3 km
+    const extraPerKm = 4; // ₹4 per km beyond 3 km
+    const deliveryFee = distanceKm
+      ? Math.max(30, Math.round(baseFee + Math.max(0, distanceKm - 3) * extraPerKm))
+      : 40;
+
+    let eta = '1-2 Days';
+    if (distanceKm > 25) eta = '2-4 Days';
+    else if (distanceKm > 10) eta = '1-2 Days';
+    else eta = 'Same Day / Next Day';
 
     res.json({
       success: true,
@@ -354,7 +456,8 @@ export const calculateDistance = async (req, res) => {
           longitude: targetLon
         },
         distance_km: distanceKm,
-        recommended_zone: zoneId
+        delivery_fee: deliveryFee,
+        eta: eta
       }
     });
   } catch (error) {
@@ -372,10 +475,11 @@ export const getAiBatches = async (req, res) => {
 
     // Fetch live orders needing logistics processing
     const orders = await Order.find({
-      order_status: { $in: ['PLACED', 'CONFIRMED', 'DISPATCHED', 'PICKED_UP'] }
+      order_status: { $in: ['PLACED', 'CONFIRMED', 'DISPATCHED', 'PICKED_UP', 'OUT_FOR_DELIVERY'] }
     })
-      .populate('buyer_id', 'firstName lastName phone')
+      .populate('buyer_id', 'firstName lastName phone name')
       .populate('delivery_address_id')
+      .populate('items.seller_id', 'firstName lastName name phone address')
       .sort({ createdAt: -1 })
       .lean();
 
@@ -383,21 +487,29 @@ export const getAiBatches = async (req, res) => {
 
     if (orders.length > 0) {
       orders.forEach((order) => {
-        const addr = order.delivery_address_id;
-        const buyerName = order.buyer_id ? `${order.buyer_id.firstName} ${order.buyer_id.lastName || ''}`.trim() : 'Customer';
+        const addr = order.delivery_address_id || {};
+        const buyerName = order.buyer_id ? `${order.buyer_id.firstName || ''} ${order.buyer_id.lastName || ''}`.trim() || order.buyer_id.name || 'Customer' : 'Customer';
         const contactPhone = order.buyer_id?.phone || '+91 98765 00000';
-        const loc = resolveAreaCoords(addr, addr?.area || 'Navrangpura');
+        const firstItem = order.items?.[0] || {};
+        const bookTitle = firstItem.title || 'Academic Textbook';
+        const isPickup = (order.order_status === 'PLACED' || order.order_status === 'CONFIRMED');
 
-        if (order.order_status === 'PLACED') {
+        if (isPickup) {
           // Seller book collection task
+          const sellerObj = firstItem.seller_id || {};
+          const sellerName = firstItem.seller_name || (sellerObj.firstName ? `${sellerObj.firstName} ${sellerObj.lastName || ''}`.trim() : (sellerObj.name || 'Campus Reseller'));
+          const sellerPhone = sellerObj.phone || '+91 98250 11111';
+          const sellerPickupAddr = firstItem.pickup_address || sellerObj.address || addr?.address || 'Navrangpura';
+          const loc = resolveAreaCoords({ address: sellerPickupAddr, area: firstItem.pickup_address || sellerObj.address }, 'Navrangpura');
+
           rawStops.push({
             order_id: order._id,
             order_number: order.order_number,
             type: 'PICKUP',
-            book_title: 'Academic Textbook',
-            contact_name: 'Book Reseller',
-            contact_phone: '+91 98250 11111',
-            address: addr?.address || 'Campus Hostel Block A',
+            book_title: bookTitle,
+            contact_name: `${sellerName} (Seller)`,
+            contact_phone: sellerPhone,
+            address: sellerPickupAddr,
             area: loc.area,
             city: addr?.city || 'Ahmedabad',
             pincode: addr?.pincode || '380009',
@@ -406,14 +518,17 @@ export const getAiBatches = async (req, res) => {
           });
         } else {
           // Buyer doorstep delivery task
+          const loc = resolveAreaCoords(addr, addr?.area || 'Ahmedabad');
+          const buyerDeliveryAddr = addr?.address || addr?.address_line || addr?.formatted_address || 'Delivery Address, Ahmedabad';
+
           rawStops.push({
             order_id: order._id,
             order_number: order.order_number,
             type: 'DROP',
-            book_title: 'Academic Textbook',
-            contact_name: buyerName,
+            book_title: bookTitle,
+            contact_name: `${buyerName} (Buyer)`,
             contact_phone: contactPhone,
-            address: addr?.address || 'Residential Address',
+            address: buyerDeliveryAddr,
             area: loc.area,
             city: addr?.city || 'Ahmedabad',
             pincode: addr?.pincode || '380009',
@@ -424,93 +539,20 @@ export const getAiBatches = async (req, res) => {
       });
     }
 
-    // If fewer than 4 live orders, provide high-fidelity sample corridor stops to demonstrate Gota vs Prahladnagar segregation
-    if (rawStops.length < 4) {
-      const sampleStops = [
-        // North Corridor Stops (Gota Axis)
-        {
-          order_number: 'ORD-88210',
-          type: 'PICKUP',
-          book_title: 'Engineering Mathematics (Vol 1)',
-          contact_name: 'Hardik Patel (Seller)',
-          contact_phone: '+91 98250 12345',
-          address: 'Near Sardar Patel Statue, Naranpura Cross Road',
-          area: 'Naranpura',
-          city: 'Ahmedabad',
-          pincode: '380013',
-          latitude: AHMEDABAD_AREAS['naranpura'].lat,
-          longitude: AHMEDABAD_AREAS['naranpura'].lon
+    // If no real orders are pending, return empty dataset so the map remains clean/empty
+    if (rawStops.length === 0) {
+      return res.json({
+        success: true,
+        corridor_mode: 'ROADWAY_VECTOR_OPTIMIZATION',
+        hub_location: {
+          name: hub?.shop_name || 'FINDBOOKS Central Hub',
+          formatted_address: hub?.formatted_address || 'Navrangpura, Ahmedabad - 380009',
+          latitude: hubLat,
+          longitude: hubLon
         },
-        {
-          order_number: 'ORD-88214',
-          type: 'DROP',
-          book_title: 'Data Structures and Algorithms in C++',
-          contact_name: 'Pooja Joshi (Buyer)',
-          contact_phone: '+91 98980 98765',
-          address: 'Shukan Residency, Near Chandlodiya Railway Station',
-          area: 'Chandlodiya',
-          city: 'Ahmedabad',
-          pincode: '380061',
-          latitude: AHMEDABAD_AREAS['chandlodiya'].lat,
-          longitude: AHMEDABAD_AREAS['chandlodiya'].lon
-        },
-        {
-          order_number: 'ORD-88220',
-          type: 'DROP',
-          book_title: 'Database System Concepts (Korth)',
-          contact_name: 'Aakash Verma (Buyer)',
-          contact_phone: '+91 99090 54321',
-          address: 'Silver Oak University Campus Gate, Gota',
-          area: 'Gota',
-          city: 'Ahmedabad',
-          pincode: '382481',
-          latitude: AHMEDABAD_AREAS['gota'].lat,
-          longitude: AHMEDABAD_AREAS['gota'].lon
-        },
-
-        // South-West Corridor Stops (Prahladnagar Axis)
-        {
-          order_number: 'ORD-91040',
-          type: 'PICKUP',
-          book_title: 'Operating System Principles',
-          contact_name: 'Mehul Trivedi (Seller)',
-          contact_phone: '+91 97240 56789',
-          address: 'Polytechnic Campus, Near Ambawadi Circle',
-          area: 'Ambawadi',
-          city: 'Ahmedabad',
-          pincode: '380006',
-          latitude: AHMEDABAD_AREAS['ambawadi'].lat,
-          longitude: AHMEDABAD_AREAS['ambawadi'].lon
-        },
-        {
-          order_number: 'ORD-91045',
-          type: 'DROP',
-          book_title: 'Artificial Intelligence - A Modern Approach',
-          contact_name: 'Neha Shah (Buyer)',
-          contact_phone: '+91 98241 22334',
-          address: 'Prernatirth Derasar Road, Satellite',
-          area: 'Satellite',
-          city: 'Ahmedabad',
-          pincode: '380015',
-          latitude: AHMEDABAD_AREAS['satellite'].lat,
-          longitude: AHMEDABAD_AREAS['satellite'].lon
-        },
-        {
-          order_number: 'ORD-91052',
-          type: 'DROP',
-          book_title: 'Computer Networks (Tanenbaum)',
-          contact_name: 'Rohan Shah (Buyer)',
-          contact_phone: '+91 99790 88776',
-          address: 'Titanium City Centre, 100 Feet Road, Prahladnagar',
-          area: 'Prahladnagar',
-          city: 'Ahmedabad',
-          pincode: '380015',
-          latitude: AHMEDABAD_AREAS['prahladnagar'].lat,
-          longitude: AHMEDABAD_AREAS['prahladnagar'].lon
-        }
-      ];
-
-      sampleStops.forEach(s => rawStops.push(s));
+        count: 0,
+        data: []
+      });
     }
 
     // Attach initial geospatial metrics relative to Navrangpura Hub

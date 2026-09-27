@@ -14,7 +14,7 @@ import { cachedFetch } from '../../utils/cache';
 import { BookCardSkeleton } from '../../components/skeletons';
 
 export default function HomePage() {
-  const { user, showToast } = useApp();
+  const { user, showToast, vite_back_url } = useApp();
   const navigate = useNavigate();
 
   // Admin redirect
@@ -90,10 +90,10 @@ export default function HomePage() {
 
         // Fetch each section strictly based on its tag and category in parallel
         const [trendingRes, academicRes, resellRes, catRes] = await Promise.all([
-          cachedFetch('http://localhost:5000/api/books?tag=trending&sort=trending&limit=10', {}, { ttl: 60, tag: 'books' }),
-          cachedFetch('http://localhost:5000/api/books?category=academic&limit=10', {}, { ttl: 60, tag: 'books' }),
-          cachedFetch('http://localhost:5000/api/books?tag=reseller&book_type=reseller&limit=10', {}, { ttl: 60, tag: 'books' }),
-          cachedFetch('http://localhost:5000/api/categories', {}, { ttl: 600, tag: 'categories' })
+          cachedFetch(`${vite_back_url}/api/books?tag=trending&sort=trending&limit=10`, {}, { ttl: 60, tag: 'books' }),
+          cachedFetch(`${vite_back_url}/api/books?category=academic&limit=10`, {}, { ttl: 60, tag: 'books' }),
+          cachedFetch(`${vite_back_url}/api/books?tag=reseller&book_type=reseller&limit=10`, {}, { ttl: 60, tag: 'books' }),
+          cachedFetch(`${vite_back_url}/api/categories`, {}, { ttl: 600, tag: 'categories' })
         ]);
 
         const trendingList = Array.isArray(trendingRes) ? trendingRes : (trendingRes?.data || []);
@@ -163,7 +163,7 @@ export default function HomePage() {
           <div className="flex items-center gap-6">
             <span className="flex items-center gap-1.5 text-slate-300">
               <Truck className="w-3.5 h-3.5 text-[#F39800]" />
-              <strong>Fast Doorstep Delivery</strong> &amp; Subsidized Shipping
+              <strong>Fast Doorstep Delivery</strong>
             </span>
             <span className="flex items-center gap-1.5 text-slate-300">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />

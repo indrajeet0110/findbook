@@ -14,7 +14,7 @@ import { cachedFetch } from '../../utils/cache';
 import { ProductDetailsSkeleton } from '../../components/skeletons';
 
 export default function ProductDetailsPage() {
-  const { showToast, addToCart, user } = useApp();
+  const { showToast, addToCart, user, vite_back_url } = useApp();
   const navigate = useNavigate();
   const { id } = useParams();
 
@@ -35,12 +35,12 @@ export default function ProductDetailsPage() {
       try {
         setIsLoading(true);
         const url = id
-          ? `http://localhost:5000/api/books/${id}`
-          : `http://localhost:5000/api/books`;
+          ? `${vite_back_url}/api/books/${id}`
+          : `${vite_back_url}/api/books`;
 
         const [data, allBooksData] = await Promise.all([
           cachedFetch(url, {}, { ttl: 180, tag: 'books' }),
-          cachedFetch('http://localhost:5000/api/books', {}, { ttl: 180, tag: 'books' })
+          cachedFetch(`${vite_back_url}/api/books`, {}, { ttl: 180, tag: 'books' })
         ]);
 
         let currentBook = null;
@@ -48,7 +48,7 @@ export default function ProductDetailsPage() {
           currentBook = data.data;
         } else if (!id && (data?.data?.length > 0 || Array.isArray(data) && data.length > 0)) {
           const first = data?.data ? data.data[0] : data[0];
-          const fullData = await cachedFetch(`http://localhost:5000/api/books/${first._id || first.id}`, {}, { ttl: 180, tag: 'books' });
+          const fullData = await cachedFetch(`${vite_back_url}/api/books/${first._id || first.id}`, {}, { ttl: 180, tag: 'books' });
           currentBook = fullData?.data || first;
         }
 
@@ -515,36 +515,6 @@ export default function ProductDetailsPage() {
                 )}
               </div>
 
-              {/* Real Pincode Delivery Estimator */}
-              <form onSubmit={handlePincodeCheck} className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-700 flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-[#0B444C]" /> Check Delivery
-                  </span>
-                  <span className="text-emerald-700 font-extrabold text-[11px]">Fast Doorstep Delivery</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={pincode}
-                    onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
-                    placeholder="Enter 6-digit pincode"
-                    className="w-full bg-slate-50 border border-slate-200 px-3 py-2 text-xs rounded-xl focus:outline-hidden focus:border-[#0B444C] font-mono font-bold"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition cursor-pointer shrink-0"
-                  >
-                    Check
-                  </button>
-                </div>
-                {pincodeChecked && (
-                  <p className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
-                    ⚡ Estimated delivery in 2–4 business days
-                  </p>
-                )}
-              </form>
 
               {/* Return Policy Badge */}
               <div className={`p-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 ${

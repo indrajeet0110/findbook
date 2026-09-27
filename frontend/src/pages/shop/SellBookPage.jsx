@@ -8,7 +8,7 @@ import { cachedFetch, clientCache } from '../../utils/cache';
 import { SellBookPageSkeleton } from '../../components/skeletons';
 
 export default function SellBookPage() {
-  const { showToast, user, accessToken } = useApp();
+  const { showToast, user, accessToken, vite_back_url, authFetch } = useApp();
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -87,7 +87,7 @@ export default function SellBookPage() {
       const compressedBase64 = await compressImage(file);
 
       // 2. Upload to Cloudinary API
-      const res = await fetch('http://localhost:5000/api/upload/image', {
+      const res = await fetch(`${vite_back_url}/api/upload/image`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image: compressedBase64, folder: 'findbooks/books' })
@@ -115,7 +115,7 @@ export default function SellBookPage() {
     }
     setIsAiValuating(true);
     try {
-      const res = await fetch('http://localhost:5000/api/books/ai-valuation', {
+      const res = await fetch(`${vite_back_url}/api/books/ai-valuation`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -169,7 +169,7 @@ export default function SellBookPage() {
       async (pos) => {
         const { latitude, longitude } = pos.coords;
         try {
-          const res = await fetch('http://localhost:5000/api/hub/geocode/reverse', {
+          const res = await fetch(`${vite_back_url}/api/hub/geocode/reverse`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ latitude, longitude })
@@ -199,13 +199,13 @@ export default function SellBookPage() {
         setIsDetectingGps(false);
         showToast('Location permission denied or unavailable', 'orange');
       },
-      { timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   };
 
   // Load real Category Tree from MongoDB API with instant in-memory cache
   useEffect(() => {
-    cachedFetch('http://localhost:5000/api/categories/tree', {}, { ttl: 600, tag: 'categories' })
+    cachedFetch(`${vite_back_url}/api/categories/tree`, {}, { ttl: 600, tag: 'categories' })
       .then(data => {
         const tree = data?.data || [];
         setCategories(tree);
@@ -303,13 +303,9 @@ export default function SellBookPage() {
         filter_option_ids: selectedFilterOptionIds
       };
 
-      const token = accessToken || getCookie('accessToken') || getCookie('token') || user?.token;
-      const res = await fetch('http://localhost:5000/api/books', {
+      const res = await authFetch(`${vite_back_url}/api/books`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
 

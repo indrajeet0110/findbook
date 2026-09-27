@@ -1,6 +1,6 @@
 import Address from '../models/Address.js';
 
-// @desc    Get all addresses for logged in user
+// @desc    Get address for logged in user (Single address per user)
 // @route   GET /api/addresses
 export const getMyAddresses = async (req, res) => {
   try {
@@ -9,19 +9,38 @@ export const getMyAddresses = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    const addresses = await Address.find({ user_id: userId }).sort({ is_primary: -1, is_default: -1, createdAt: -1 });
+    // Find user's address. If multiple legacy records exist, retain the primary or latest one and remove duplicates.
+    const allAddresses = await Address.find({ user_id: userId }).sort({ is_primary: -1, is_default: -1, updatedAt: -1 });
+
+    let singleAddress = null;
+    if (allAddresses.length > 0) {
+      singleAddress = allAddresses[0];
+      if (!singleAddress.is_primary || !singleAddress.is_default) {
+        singleAddress.is_primary = true;
+        singleAddress.is_default = true;
+        singleAddress.tag = 'primary';
+        await singleAddress.save();
+      }
+
+      // Purge any extra legacy addresses to enforce single address per user
+      if (allAddresses.length > 1) {
+        const extraIds = allAddresses.slice(1).map(a => a._id);
+        await Address.deleteMany({ _id: { $in: extraIds } });
+      }
+    }
 
     res.json({
       success: true,
-      count: addresses.length,
-      data: addresses
+      count: singleAddress ? 1 : 0,
+      data: singleAddress ? [singleAddress] : [],
+      address: singleAddress
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Create a new address
+// @desc    Create or update the single address for logged in user
 // @route   POST /api/addresses
 export const createAddress = async (req, res) => {
   try {
@@ -39,19 +58,8 @@ export const createAddress = async (req, res) => {
       address_line,
       formatted_address,
       latitude,
-      longitude,
-      is_primary,
-      is_default
+      longitude
     } = req.body;
-
-    // Check count of user's existing addresses.
-    // If user has 0 addresses, this first address automatically becomes primary.
-    const existingCount = await Address.countDocuments({ user_id: userId });
-    const shouldBePrimary = existingCount === 0 || Boolean(is_primary) || Boolean(is_default);
-
-    if (shouldBePrimary) {
-      await Address.updateMany({ user_id: userId }, { is_primary: false, is_default: false, tag: '' });
-    }
 
     let resolvedFormatted = formatted_address;
     if (!resolvedFormatted && city && pincode) {
@@ -62,6 +70,37 @@ export const createAddress = async (req, res) => {
       resolvedFormatted = `${areaPart}${city} - ${pincode}${geoPart}`;
     }
 
+    // Enforce single address: Check if user already has an address
+    let addressDoc = await Address.findOne({ user_id: userId }).sort({ is_primary: -1, updatedAt: -1 });
+
+    if (addressDoc) {
+      // Update existing single address
+      addressDoc.pincode = pincode || addressDoc.pincode;
+      addressDoc.state = state || addressDoc.state;
+      addressDoc.city = city || addressDoc.city;
+      addressDoc.area = area !== undefined ? area : addressDoc.area;
+      addressDoc.address = address || address_line || addressDoc.address;
+      addressDoc.address_line = address_line || address || addressDoc.address_line;
+      addressDoc.formatted_address = resolvedFormatted || addressDoc.formatted_address;
+      if (latitude !== undefined) addressDoc.latitude = latitude ? Number(latitude) : undefined;
+      if (longitude !== undefined) addressDoc.longitude = longitude ? Number(longitude) : undefined;
+      addressDoc.is_primary = true;
+      addressDoc.is_default = true;
+      addressDoc.tag = 'primary';
+
+      const updated = await addressDoc.save();
+
+      // Clean up any extra duplicates
+      await Address.deleteMany({ user_id: userId, _id: { $ne: updated._id } });
+
+      return res.status(200).json({
+        success: true,
+        message: 'Delivery address updated successfully!',
+        data: updated
+      });
+    }
+
+    // Create single address for the user
     const newAddress = new Address({
       user_id: userId,
       pincode,
@@ -73,16 +112,16 @@ export const createAddress = async (req, res) => {
       formatted_address: resolvedFormatted || '',
       latitude: latitude ? Number(latitude) : undefined,
       longitude: longitude ? Number(longitude) : undefined,
-      is_primary: shouldBePrimary,
-      is_default: shouldBePrimary, // is_default becomes true if address is primary tagged
-      tag: shouldBePrimary ? 'primary' : ''
+      is_primary: true,
+      is_default: true,
+      tag: 'primary'
     });
 
     const savedAddress = await newAddress.save();
 
     res.status(201).json({
       success: true,
-      message: 'Address saved successfully!',
+      message: 'Delivery address saved successfully!',
       data: savedAddress
     });
   } catch (error) {

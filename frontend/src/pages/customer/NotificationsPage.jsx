@@ -6,7 +6,7 @@ import { Bell, Package, Tag, Info, Check, CheckCircle2, Trash2 } from 'lucide-re
 import { NotificationsSkeleton } from '../../components/skeletons';
 
 export default function NotificationsPage() {
-  const { showToast, user, accessToken, setUnreadNotificationsCount } = useApp();
+  const { showToast, user, setUnreadNotificationsCount, vite_back_url, authFetch } = useApp();
   const [notifs, setNotifs] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -18,9 +18,7 @@ export default function NotificationsPage() {
   const loadNotifications = async () => {
     try {
       setIsLoading(true);
-      const res = await fetch('http://localhost:5000/api/notifications', {
-        headers: getHeaders()
-      });
+      const res = await authFetch(`${vite_back_url}/api/notifications`);
       const data = await res.json();
       if (data?.data && Array.isArray(data.data)) {
         setNotifs(data.data);
@@ -45,9 +43,8 @@ export default function NotificationsPage() {
 
   const markAllAsRead = async () => {
     try {
-      await fetch('http://localhost:5000/api/notifications/read-all', {
-        method: 'PUT',
-        headers: getHeaders()
+      await authFetch(`${vite_back_url}/api/notifications/read-all`, {
+        method: 'PUT'
       });
     } catch (e) {
       // Local state update fallback
@@ -59,9 +56,8 @@ export default function NotificationsPage() {
 
   const markAsRead = async (id) => {
     try {
-      await fetch(`http://localhost:5000/api/notifications/${id}/read`, {
-        method: 'PUT',
-        headers: getHeaders()
+      await authFetch(`${vite_back_url}/api/notifications/${id}/read`, {
+        method: 'PUT'
       });
     } catch (e) {
       // Local state update fallback
@@ -76,9 +72,8 @@ export default function NotificationsPage() {
 
   const deleteNotification = async (id) => {
     try {
-      await fetch(`http://localhost:5000/api/notifications/${id}`, {
-        method: 'DELETE',
-        headers: getHeaders()
+      await authFetch(`${vite_back_url}/api/notifications/${id}`, {
+        method: 'DELETE'
       });
     } catch (e) {
       // Local state fallback

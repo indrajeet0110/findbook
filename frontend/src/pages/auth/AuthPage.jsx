@@ -6,7 +6,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 
 
 export default function AuthPage() {
-  const { user, showToast, login } = useApp();
+  const { user, showToast, login, vite_back_url } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -55,7 +55,7 @@ export default function AuthPage() {
     }
     setIsLoading(true);
     try {
-      const response = await fetch('http://localhost:5000/api/auth/login', {
+      const response = await fetch(`${vite_back_url}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password })
@@ -86,7 +86,7 @@ export default function AuthPage() {
     }
     setIsLoading(true);
     try {
-      const response = await fetch('http://localhost:5000/api/auth/register', {
+      const response = await fetch(`${vite_back_url}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

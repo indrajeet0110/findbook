@@ -74,6 +74,26 @@ const bookSchema = new mongoose.Schema({
     type: String,
     default: '0.0★'
   },
+  rating_avg: {
+    type: Number,
+    default: 0.0,
+    min: 0,
+    max: 5
+  },
+  ratings_count: {
+    type: Number,
+    default: 0
+  },
+  reviews: [
+    {
+      user_id: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      user_name: { type: String, trim: true },
+      rating: { type: Number, min: 1, max: 5 },
+      comment: { type: String, trim: true },
+      order_number: { type: String, trim: true },
+      createdAt: { type: Date, default: Date.now }
+    }
+  ],
   tags: {
     type: [String],
     default: []

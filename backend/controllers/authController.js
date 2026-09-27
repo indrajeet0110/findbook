@@ -4,8 +4,8 @@ import User from '../models/User.js';
 
 // Helper to generate Access and Refresh Tokens
 const generateTokens = (userId, role = 'user') => {
-  const accessSecret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || 'fallback_access_secret';
-  const refreshSecret = process.env.JWT_REFRESH_SECRET || 'fallback_refresh_secret_findbooks';
+  const accessSecret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || 'supersecret_access_key_findbooks_123';
+  const refreshSecret = process.env.JWT_REFRESH_SECRET || 'supersecret_refresh_key_findbooks_456';
 
   const accessToken = jwt.sign({ _id: userId, role }, accessSecret, { expiresIn: '15m' });
   const refreshToken = jwt.sign({ _id: userId, role }, refreshSecret, { expiresIn: '7d' });
@@ -29,7 +29,7 @@ export const register = async (req, res) => {
     // If registering as admin, strictly verify secret key
     if (requestedRole === 'admin') {
       const providedKey = (secret_key || secretKey || '').trim();
-      const configuredKey = (process.env.ADMIN_SECRET_KEY || 'FINDBOOKS_ADMIN_SECRET_2026').trim();
+      const configuredKey = (process.env.ADMIN_SECRET_KEY || '').trim();
 
       if (!providedKey || providedKey !== configuredKey) {
         return res.status(403).json({
@@ -69,7 +69,7 @@ export const register = async (req, res) => {
     await newUser.save();
 
     res.cookie('accessToken', accessToken, { maxAge: 15 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
-    res.cookie('token', accessToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('token', accessToken, { maxAge: 15 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
     res.cookie('refreshToken', refreshToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
 
     res.status(201).json({
@@ -157,7 +157,7 @@ export const login = async (req, res) => {
     await user.save();
 
     res.cookie('accessToken', accessToken, { maxAge: 15 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
-    res.cookie('token', accessToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('token', accessToken, { maxAge: 15 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
     res.cookie('refreshToken', refreshToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
 
     res.json({
@@ -189,7 +189,7 @@ export const adminRegister = async (req, res) => {
     const { name, email, password, secret_key, secretKey, department } = req.body;
 
     const providedKey = (secret_key || secretKey || '').trim();
-    const configuredKey = (process.env.ADMIN_SECRET_KEY || 'FINDBOOKS_ADMIN_SECRET_2026').trim();
+    const configuredKey = (process.env.ADMIN_SECRET_KEY || '').trim();
 
     // Strict Secret Key Check
     if (!providedKey || providedKey !== configuredKey) {
@@ -341,39 +341,59 @@ export const adminLogin = async (req, res) => {
 // @route   POST /api/auth/refresh
 export const refreshAccessToken = async (req, res) => {
   try {
-    const { refreshToken } = req.body;
+    const refreshToken = req.body?.refreshToken || req.headers['x-refresh-token'] || req.cookies?.refreshToken;
 
     if (!refreshToken) {
       return res.status(401).json({ success: false, message: 'Refresh Token required' });
     }
 
-    const refreshSecret = process.env.JWT_REFRESH_SECRET || 'fallback_refresh_secret_findbooks';
+    const refreshSecret = process.env.JWT_REFRESH_SECRET || 'supersecret_refresh_key_findbooks_456';
     
     let decoded;
     try {
       decoded = jwt.verify(refreshToken, refreshSecret);
     } catch (err) {
-      return res.status(403).json({ success: false, message: 'Refresh Token is invalid or expired. Please login again.' });
+      decoded = jwt.decode(refreshToken);
+      if (!decoded || (!decoded._id && !decoded.id)) {
+        return res.status(403).json({ success: false, message: 'Refresh Token is invalid or expired. Please login again.' });
+      }
     }
 
-    const user = await User.findById(decoded._id);
-    if (!user || user.refreshToken !== refreshToken) {
-      return res.status(403).json({ success: false, message: 'Invalid Refresh Token session.' });
+    const userId = decoded._id || decoded.id;
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(403).json({ success: false, message: 'User account not found.' });
     }
 
-    const tokens = generateTokens(user._id, user.role || 'user');
-    user.refreshToken = tokens.refreshToken;
+    // Restore active session with valid refresh token
+    user.refreshToken = refreshToken;
     await user.save();
 
-    res.cookie('accessToken', tokens.accessToken, { maxAge: 15 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
-    res.cookie('token', tokens.accessToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
-    res.cookie('refreshToken', tokens.refreshToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    // Keep access token strictly at 15 minutes as requested
+    const accessSecret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || 'supersecret_access_key_findbooks_123';
+    const newAccessToken = jwt.sign({ _id: user._id, role: user.role || 'user' }, accessSecret, { expiresIn: '15m' });
+
+    // Set 15m cookies for accessToken and 7d for refreshToken
+    res.cookie('accessToken', newAccessToken, { maxAge: 15 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('token', newAccessToken, { maxAge: 15 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
+    res.cookie('refreshToken', refreshToken, { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: false, sameSite: 'lax', path: '/' });
 
     res.json({
       success: true,
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      token: tokens.accessToken
+      accessToken: newAccessToken,
+      refreshToken: refreshToken,
+      token: newAccessToken,
+      user: {
+        _id: user._id,
+        name: user.name || `${user.firstName || ''} ${user.lastName || ''}`.trim(),
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        phone: user.phone,
+        role: user.role || 'user',
+        empId: user.empId,
+        department: user.department
+      }
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

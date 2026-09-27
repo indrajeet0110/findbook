@@ -1,20 +1,17 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 
 const AppContext = createContext();
 
-// Keys considered sensitive that must NEVER be kept in localStorage or sessionStorage
+// Centralized backend URL variable as requested
+export const vite_back_url = import.meta.env.VITE_BACK_URL || 'http://localhost:5000';
+export const VITE_BACK_URL = vite_back_url;
+
+// Sensitive keys to purge (raw keys/passwords, legacy raw tokens)
 const SENSITIVE_STORAGE_KEYS = [
-  'accessToken',
-  'token',
-  'refreshToken',
-  'user',
-  'findbooks_user',
-  'findbooks_access_token',
   'auth_token',
   'jwt'
 ];
 
-// Purge any sensitive data currently in localStorage or sessionStorage
 export const purgeSensitiveStorage = () => {
   if (typeof window === 'undefined') return;
   try {
@@ -51,7 +48,8 @@ export const getCookie = (name) => {
   for (const cookie of cookieArr) {
     const [cookieName, ...cookieVal] = cookie.split('=');
     if (cookieName === name) {
-      return decodeURIComponent(cookieVal.join('='));
+      const val = decodeURIComponent(cookieVal.join('='));
+      return (val && val !== 'null' && val !== 'undefined') ? val : null;
     }
   }
   return null;
@@ -60,6 +58,123 @@ export const getCookie = (name) => {
 export const deleteCookie = (name) => {
   if (typeof document === 'undefined') return;
   document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; SameSite=Lax`;
+};
+
+// Multi-storage Token Persistence: Cookie (15m/7d) with localStorage/sessionStorage fallback
+export const getStoredAccessToken = () => {
+  if (typeof window === 'undefined') return null;
+  const t = getCookie('accessToken') || getCookie('token') || localStorage.getItem('findbooks_access_token') || sessionStorage.getItem('findbooks_access_token');
+  return (t && t !== 'null' && t !== 'undefined') ? t : null;
+};
+
+export const getStoredRefreshToken = () => {
+  if (typeof window === 'undefined') return null;
+  const rt = getCookie('refreshToken') || localStorage.getItem('findbooks_refresh_token') || sessionStorage.getItem('findbooks_refresh_token');
+  return (rt && rt !== 'null' && rt !== 'undefined') ? rt : null;
+};
+
+export const setStoredTokens = (access, refresh) => {
+  if (access && access !== 'null' && access !== 'undefined') {
+    setMinutesCookie('accessToken', access, 15);
+    setMinutesCookie('token', access, 15);
+    try {
+      localStorage.setItem('findbooks_access_token', access);
+      sessionStorage.setItem('findbooks_access_token', access);
+    } catch (e) {}
+  }
+  if (refresh && refresh !== 'null' && refresh !== 'undefined') {
+    setCookie('refreshToken', refresh, 7);
+    try {
+      localStorage.setItem('findbooks_refresh_token', refresh);
+      sessionStorage.setItem('findbooks_refresh_token', refresh);
+    } catch (e) {}
+  }
+};
+
+export const clearStoredTokens = () => {
+  deleteCookie('accessToken');
+  deleteCookie('refreshToken');
+  deleteCookie('token');
+  try {
+    localStorage.removeItem('findbooks_access_token');
+    localStorage.removeItem('findbooks_refresh_token');
+    sessionStorage.removeItem('findbooks_access_token');
+    sessionStorage.removeItem('findbooks_refresh_token');
+    localStorage.removeItem('findbooks_user_profile');
+  } catch (e) {}
+};
+
+// Standardized Auth Headers
+export const getAuthHeaders = (extraHeaders = {}) => {
+  const token = getStoredAccessToken();
+  const rToken = getStoredRefreshToken();
+  let userProfile = null;
+  try {
+    userProfile = JSON.parse(localStorage.getItem('findbooks_user_profile') || 'null');
+  } catch (e) {}
+
+  const headers = { ...extraHeaders };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (rToken) headers['x-refresh-token'] = rToken;
+  const uid = userProfile?._id || userProfile?.id || (typeof window !== 'undefined' ? window.__findbooks_user_id : null);
+  if (uid) {
+    headers['x-user-id'] = String(uid);
+  }
+  return headers;
+};
+
+// Universal authentic fetch wrapper with automatic silent retry on 401
+export const authFetch = async (url, options = {}) => {
+  let headers = getAuthHeaders(options.headers || {});
+  let res;
+  try {
+    res = await fetch(url, { ...options, headers });
+  } catch (err) {
+    throw err;
+  }
+
+  // If 401 Unauthorized, automatically attempt silent refresh and retry request
+  if (res.status === 401) {
+    const rToken = getStoredRefreshToken();
+    let refreshedToken = null;
+    if (rToken) {
+      try {
+        const refreshRes = await fetch(`${vite_back_url}/api/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-refresh-token': rToken },
+          body: JSON.stringify({ refreshToken: rToken })
+        });
+        if (refreshRes.ok) {
+          const data = await refreshRes.json();
+          if (data.accessToken) {
+            refreshedToken = data.accessToken;
+            setStoredTokens(data.accessToken, data.refreshToken || rToken);
+          }
+        }
+      } catch (err) {
+        console.warn('Silent refresh retry failed:', err);
+      }
+    }
+
+    // Retry the request with fresh headers
+    headers = getAuthHeaders(options.headers || {});
+    if (refreshedToken) {
+      headers['Authorization'] = `Bearer ${refreshedToken}`;
+    }
+    try {
+      res = await fetch(url, { ...options, headers });
+    } catch (retryErr) {
+      // Return original res
+    }
+  }
+
+  // Seamlessly update access token if backend issued a fresh one in header
+  const newTok = res.headers?.get ? res.headers.get('x-new-access-token') : null;
+  if (newTok) {
+    setStoredTokens(newTok);
+  }
+
+  return res;
 };
 
 // In-memory helper to decode basic payload from JWT without persisting to localStorage
@@ -86,18 +201,21 @@ export function AppProvider({ children }) {
     }, 3200);
   }, []);
 
-  // Ensure any lingering sensitive data is wiped on startup
-  useEffect(() => {
-    purgeSensitiveStorage();
-  }, []);
+  // JWT Tokens stored in Cookies with 7-day lifecycle and localStorage resilience
+  const [accessToken, setAccessToken] = useState(() => getStoredAccessToken());
+  const [refreshToken, setRefreshToken] = useState(() => getStoredRefreshToken());
 
-  // JWT Tokens stored strictly in Cookies - NEVER in localStorage or sessionStorage
-  const [accessToken, setAccessToken] = useState(() => getCookie('accessToken') || getCookie('token') || null);
-  const [refreshToken, setRefreshToken] = useState(() => getCookie('refreshToken') || null);
-
-  // Auth State - in-memory only, initialized via JWT cookie
+  // Auth State - initialized from stored public profile or JWT cookie
   const [user, setUser] = useState(() => {
-    const token = getCookie('accessToken') || getCookie('token');
+    try {
+      const saved = localStorage.getItem('findbooks_user_profile');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && (parsed._id || parsed.id)) return parsed;
+      }
+    } catch (e) {}
+
+    const token = getStoredAccessToken();
     if (!token) return null;
     const decoded = decodeJwtPayload(token);
     if (decoded && (decoded._id || decoded.id)) {
@@ -110,64 +228,114 @@ export function AppProvider({ children }) {
     return null;
   });
 
+  // Keep globally accessible user id for instant fallback headers
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.__findbooks_user_id = user?._id || user?.id || null;
+    }
+  }, [user]);
+
+  // Concurrency ref to prevent duplicate refresh calls
+  const refreshPromiseRef = useRef(null);
+
   const logout = useCallback(() => {
-    const currentRefreshToken = refreshToken || getCookie('refreshToken');
+    const currentRefreshToken = getStoredRefreshToken();
     if (currentRefreshToken) {
-      fetch('http://localhost:5000/api/auth/logout', {
+      fetch(`${vite_back_url}/api/auth/logout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken: currentRefreshToken })
       }).catch(() => {});
     }
 
+    if (typeof window !== 'undefined') {
+      delete window.__findbooks_user_id;
+    }
     setUser(null);
     setAccessToken(null);
     setRefreshToken(null);
 
-    // Delete JWT cookies
-    deleteCookie('accessToken');
-    deleteCookie('refreshToken');
-    deleteCookie('token');
-
-    // Wipe any sensitive storage traces
-    purgeSensitiveStorage();
+    // Thoroughly clear stored tokens and profile
+    clearStoredTokens();
 
     showToast('You have been logged out.', 'orange');
-  }, [refreshToken, showToast]);
+  }, [showToast]);
 
-  // Helper to refresh access token automatically
+  // Helper to refresh access token automatically using 7-day refresh token
   const refreshSession = useCallback(async () => {
-    const currentRefreshToken = refreshToken || getCookie('refreshToken');
+    if (refreshPromiseRef.current) {
+      return refreshPromiseRef.current;
+    }
+
+    const currentRefreshToken = getStoredRefreshToken();
     if (!currentRefreshToken) return null;
 
-    try {
-      const response = await fetch('http://localhost:5000/api/auth/refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: currentRefreshToken })
-      });
+    refreshPromiseRef.current = (async () => {
+      try {
+        const response = await fetch(`${vite_back_url}/api/auth/refresh`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-refresh-token': currentRefreshToken
+          },
+          body: JSON.stringify({ refreshToken: currentRefreshToken })
+        });
 
-      if (!response.ok) {
-        logout();
+        if (!response.ok) {
+          // If refresh token has actually expired after 7 days, log out cleanly
+          if (response.status === 401 || response.status === 403) {
+            logout();
+          }
+          return null;
+        }
+
+        const data = await response.json();
+        if (data.accessToken) {
+          setStoredTokens(data.accessToken, data.refreshToken || currentRefreshToken);
+          setAccessToken(data.accessToken);
+        }
+
+        if (data.refreshToken) {
+          setRefreshToken(data.refreshToken);
+        }
+
+        if (data.user) {
+          setUser(data.user);
+          try {
+            localStorage.setItem('findbooks_user_profile', JSON.stringify(data.user));
+          } catch (e) {}
+        }
+
+        return data.accessToken;
+      } catch (err) {
+        console.warn('Session refresh error:', err);
         return null;
+      } finally {
+        refreshPromiseRef.current = null;
       }
+    })();
 
-      const data = await response.json();
-      setAccessToken(data.accessToken);
-      setMinutesCookie('accessToken', data.accessToken, 15);
-      setCookie('token', data.accessToken, 7);
+    return refreshPromiseRef.current;
+  }, [logout]);
 
-      if (data.refreshToken) {
-        setRefreshToken(data.refreshToken);
-        setCookie('refreshToken', data.refreshToken, 7);
-      }
-
-      return data.accessToken;
-    } catch (err) {
-      logout();
-      return null;
+  // On App Mount: Seamlessly validate & refresh session once if refreshToken exists
+  useEffect(() => {
+    const rToken = getStoredRefreshToken();
+    if (rToken) {
+      refreshSession();
     }
-  }, [refreshToken, logout]);
+  }, [refreshSession]);
+
+  // Background token refresh interval (every 10 minutes to keep session active)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const rToken = getStoredRefreshToken();
+      if (rToken) {
+        refreshSession();
+      }
+    }, 10 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [refreshSession]);
 
   // Helper for per-user separate cart storage key (ensures each user has an isolated cart)
   const getCartStorageKey = useCallback((u) => {
@@ -218,11 +386,8 @@ export function AppProvider({ children }) {
     }
 
     // 2. Server synchronization from user's unified Cart document in MongoDB
-    const token = accessToken || getCookie('accessToken') || getCookie('token');
-    if (token) {
-      fetch('http://localhost:5000/api/cart', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      })
+    if (user?._id || user?.id) {
+      authFetch(`${vite_back_url}/api/cart`)
       .then(res => res.ok ? res.json() : null)
       .then(result => {
         if (result?.data?.items && Array.isArray(result.data.items)) {
@@ -249,7 +414,7 @@ export function AppProvider({ children }) {
         console.warn('Backend cart sync skipped:', err);
       });
     }
-  }, [user?._id || user?.id, accessToken, getCartStorageKey]);
+  }, [user?._id || user?.id, getCartStorageKey]);
 
   // Cart Helper Operations with Strict Authentication Checks
   const addToCart = (book) => {
@@ -284,7 +449,7 @@ export function AppProvider({ children }) {
         price: itemPrice,
         origPrice,
         book_type: book.book_type || 'reseller',
-        seller: book.seller_id?.firstName ? `${book.seller_id.firstName} ${book.seller_id.lastName || ''}`.trim() : 'Verified Seller',
+        seller: book.seller_id?.firstName ? `${b.seller_id.firstName} ${b.seller_id.lastName || ''}`.trim() : 'Verified Seller',
         coverBg: book.color || 'bg-teal-800',
         image_front_url: book.image_front_url || '',
         qty: 1
@@ -294,21 +459,14 @@ export function AppProvider({ children }) {
     showToast(`Added <strong>${book.title || 'Book'}</strong> to Cart`, 'teal');
 
     // 3. Sync to user's unified cart document in MongoDB
-    const token = accessToken || getCookie('accessToken') || getCookie('token');
-    if (token) {
-      fetch('http://localhost:5000/api/cart', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          book_id: bookId,
-          qty: 1,
-          price: itemPrice
-        })
-      }).catch(e => console.warn('Failed to sync added cart item with server:', e));
-    }
+    authFetch(`${vite_back_url}/api/cart`, {
+      method: 'POST',
+      body: JSON.stringify({
+        book_id: bookId,
+        qty: 1,
+        price: itemPrice
+      })
+    }).catch(e => console.warn('Failed to sync added cart item with server:', e));
 
     return true;
   };
@@ -316,15 +474,9 @@ export function AppProvider({ children }) {
   const removeFromCart = (bookId) => {
     setCart(prev => prev.filter(item => String(item._id || item.id) !== String(bookId)));
 
-    const token = accessToken || getCookie('accessToken') || getCookie('token');
-    if (token) {
-      fetch(`http://localhost:5000/api/cart/${bookId}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      }).catch(e => console.warn('Failed to sync removed cart item with server:', e));
-    }
+    authFetch(`${vite_back_url}/api/cart/${bookId}`, {
+      method: 'DELETE'
+    }).catch(e => console.warn('Failed to sync removed cart item with server:', e));
   };
 
   const updateCartQty = (bookId, qty) => {
@@ -336,82 +488,57 @@ export function AppProvider({ children }) {
       String(item._id || item.id) === String(bookId) ? { ...item, qty } : item
     ));
 
-    const token = accessToken || getCookie('accessToken') || getCookie('token');
-    if (token) {
-      fetch(`http://localhost:5000/api/cart/${bookId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ qty })
-      }).catch(e => console.warn('Failed to sync updated cart qty with server:', e));
-    }
+    authFetch(`${vite_back_url}/api/cart/${bookId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ qty })
+    }).catch(e => console.warn('Failed to sync updated cart qty with server:', e));
   };
 
   const clearCart = () => {
     setCart([]);
-    const token = accessToken || getCookie('accessToken') || getCookie('token');
-    if (token) {
-      fetch('http://localhost:5000/api/cart', {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      }).catch(e => console.warn('Failed to clear cart on server:', e));
-    }
+    authFetch(`${vite_back_url}/api/cart`, {
+      method: 'DELETE'
+    }).catch(e => console.warn('Failed to clear cart on server:', e));
   };
 
   // Synchronize authentic profile strictly from MongoDB database
   useEffect(() => {
-    const tokenToUse = accessToken || getCookie('accessToken') || getCookie('token');
-    if (!tokenToUse) {
-      setUser(null);
+    const tokenToUse = getStoredAccessToken();
+    const rToken = getStoredRefreshToken();
+
+    if (!tokenToUse && !rToken && !user) {
       return;
     }
 
-    fetch('http://localhost:5000/api/auth/profile', {
-      headers: { Authorization: `Bearer ${tokenToUse}` }
-    })
-      .then(async (res) => {
-        if (res.status === 401) {
-          const newAccess = await refreshSession();
-          if (newAccess) {
-            return fetch('http://localhost:5000/api/auth/profile', {
-              headers: { Authorization: `Bearer ${newAccess}` }
-            }).then((r) => (r.ok ? r.json() : null));
-          } else {
-            logout();
-            return null;
+    const fetchProfile = async () => {
+      try {
+        const res = await authFetch(`${vite_back_url}/api/auth/profile`);
+        if (res.ok) {
+          const retryData = await res.json();
+          const profile = retryData?.user || retryData?.data || retryData;
+          if (profile && profile._id) {
+            setUser(profile);
+            try { localStorage.setItem('findbooks_user_profile', JSON.stringify(profile)); } catch (e) {}
           }
         }
-        if (!res.ok) {
-          logout();
-          return null;
-        }
-        return res.json();
-      })
-      .then((data) => {
-        const profile = data?.user || data?.data || data;
-        if (profile && profile._id && ['user', 'admin', 'deliveryboy'].includes(profile.role)) {
-          setUser(profile);
-        } else {
-          setUser(null);
-        }
-      })
-      .catch(() => {
-        setUser(null);
-      });
-  }, [accessToken, refreshSession, logout]);
+      } catch (e) {
+        console.warn('Profile sync network error:', e);
+      }
+    };
+
+    fetchProfile();
+  }, [accessToken, refreshToken]);
 
   // Real unread notifications count from MongoDB
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
 
   useEffect(() => {
-    const token = accessToken || getCookie('accessToken') || getCookie('token') || user?.token;
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    if (!user) {
+      setUnreadNotificationsCount(0);
+      return;
+    }
 
-    fetch('http://localhost:5000/api/notifications', { headers })
+    authFetch(`${vite_back_url}/api/notifications`)
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (data?.data && Array.isArray(data.data)) {
@@ -432,26 +559,20 @@ export function AppProvider({ children }) {
       role: userData.role || (userData.email?.includes('admin') ? 'admin' : userData.email?.includes('delivery') ? 'deliveryboy' : 'user')
     };
 
-    // Keep user state in React state only
+    // Keep user state in React state and non-sensitive user profile in localStorage
     setUser(finalUserData);
+    try {
+      localStorage.setItem('findbooks_user_profile', JSON.stringify(finalUserData));
+    } catch (e) {}
 
     const access = typeof tokenPayload === 'object' ? tokenPayload?.accessToken || tokenPayload?.token : tokenPayload;
     const refresh = typeof tokenPayload === 'object' ? tokenPayload?.refreshToken : null;
 
-    // Store JWT strictly in Cookies with SameSite=Lax
-    if (access) {
-      setAccessToken(access);
-      setMinutesCookie('accessToken', access, 15);
-      setCookie('token', access, 7);
-    }
+    if (access) setAccessToken(access);
+    if (refresh) setRefreshToken(refresh);
 
-    if (refresh) {
-      setRefreshToken(refresh);
-      setCookie('refreshToken', refresh, 7);
-    }
-
-    // Ensure no sensitive items were placed in localStorage or sessionStorage
-    purgeSensitiveStorage();
+    // Save tokens across cookies and storage
+    setStoredTokens(access, refresh);
 
     const displayName = finalUserData.firstName || finalUserData.name?.split(' ')[0] || 'User';
     showToast(`Welcome back, ${displayName}! (Role: ${(finalUserData.role || 'user').toUpperCase()})`, 'teal');
@@ -459,7 +580,7 @@ export function AppProvider({ children }) {
 
   // Active Catalog Filters
   const [activeFilters, setActiveFilters] = useState({});
-  const [paymentMethod, setPaymentMethod] = useState('upi');
+  const [paymentMethod, setPaymentMethod] = useState('');
 
   const removeFilter = (filterKey) => {
     setActiveFilters((prev) => {
@@ -530,7 +651,12 @@ export function AppProvider({ children }) {
         refreshToken,
         login,
         logout,
-        refreshSession
+        refreshSession,
+        vite_back_url,
+        authFetch,
+        getAuthHeaders,
+        getStoredAccessToken,
+        getStoredRefreshToken
       }}
     >
       {children}

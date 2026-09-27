@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { cachedFetch } from '../utils/cache';
+import { vite_back_url } from '../config/appConfig';
 import { CategorySubnavSkeleton } from './skeletons';
 import { Layers, ChevronRight, ChevronDown } from 'lucide-react';
 
@@ -13,14 +14,14 @@ export default function CategorySubnav() {
 
   // Strictly fetch real categories tree from MongoDB backend API
   useEffect(() => {
-    cachedFetch('http://localhost:5000/api/categories/mega-menu', {}, { ttl: 600, tag: 'categories' })
+    cachedFetch(`${vite_back_url}/api/categories/mega-menu`, {}, { ttl: 600, tag: 'categories' })
       .then(res => {
         const tree = res?.data || (Array.isArray(res) ? res : []);
         if (tree.length > 0) {
           setCategories(tree);
         } else {
           // Fallback to flat /api/categories if mega-menu is empty
-          return cachedFetch('http://localhost:5000/api/categories', {}, { ttl: 600, tag: 'categories' })
+          return cachedFetch(`${vite_back_url}/api/categories`, {}, { ttl: 600, tag: 'categories' })
             .then(flatRes => {
               const flatList = Array.isArray(flatRes) ? flatRes : (flatRes?.data || []);
               setCategories(flatList);

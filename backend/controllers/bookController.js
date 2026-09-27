@@ -18,13 +18,28 @@ export const getBooks = async (req, res) => {
       status = 'ACTIVE',
       book_type,
       tag,
-      limit
+      limit,
+      seller_id,
+      exclude_platform_new
     } = req.query;
 
     let query = {};
 
     if (status !== 'ALL') {
       query.status = status;
+    }
+
+    // Filter by seller_id if requested (for user profiles and userbook selling lists)
+    if (seller_id) {
+      query.seller_id = seller_id;
+      // "New" books are platform-dependent and should not show in user selling pages
+      if (!book_type) {
+        query.book_type = { $ne: 'new' };
+      }
+    }
+
+    if (exclude_platform_new === 'true') {
+      query.book_type = { $ne: 'new' };
     }
 
     // Single book_type field filter: 'new' or 'reseller'
@@ -424,7 +439,7 @@ export const deleteBook = async (req, res) => {
   }
 };
 
-// @desc    Get books listed by the authenticated seller
+// @desc    Get books listed by the authenticated seller (excludes platform-dependent 'new' books)
 // @route   GET /api/books/seller/my-listings
 export const getMyListings = async (req, res) => {
   try {
@@ -433,7 +448,11 @@ export const getMyListings = async (req, res) => {
       return res.status(401).json({ success: false, message: 'User not authenticated' });
     }
 
-    const listings = await Book.find({ seller_id: userId }).sort({ createdAt: -1 });
+    // Platform-dependent new books are not simple user resellings
+    const listings = await Book.find({
+      seller_id: userId,
+      book_type: { $ne: 'new' }
+    }).sort({ createdAt: -1 });
 
     res.json({
       success: true,

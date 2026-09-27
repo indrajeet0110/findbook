@@ -20,9 +20,9 @@ const orderSchema = new mongoose.Schema({
     {
       book_id: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'Book',
-        required: true
+        ref: 'Book'
       },
+      title: { type: String, trim: true },
       price: {
         type: Number,
         required: true
@@ -30,7 +30,15 @@ const orderSchema = new mongoose.Schema({
       quantity: {
         type: Number,
         default: 1
-      }
+      },
+      seller_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+      },
+      seller_name: { type: String, trim: true },
+      book_type: { type: String, default: 'reseller' },
+      condition: { type: String, default: 'Good' },
+      pickup_address: { type: String, trim: true }
     }
   ],
   total_amount: {
@@ -39,22 +47,69 @@ const orderSchema = new mongoose.Schema({
   },
   payment_method: {
     type: String,
-    enum: ['UPI', 'CARD', 'COD'],
+    enum: ['RAZORPAY', 'COD', 'UPI', 'CARD', 'ONLINE'],
+    default: 'RAZORPAY',
     required: true
   },
   payment_status: {
     type: String,
-    enum: ['PENDING', 'PAID', 'FAILED'],
+    enum: ['PENDING', 'PAID', 'COMPLETED', 'FAILED'],
     default: 'PENDING',
     required: true
+  },
+  pickup_otp: {
+    type: String,
+    default: () => Math.floor(1000 + Math.random() * 9000).toString(),
+    trim: true
+  },
+  delivery_otp: {
+    type: String,
+    default: () => Math.floor(1000 + Math.random() * 9000).toString(),
+    trim: true
+  },
+  pickup_verified_at: {
+    type: Date
+  },
+  delivered_at: {
+    type: Date
+  },
+  seller_payout_status: {
+    type: String,
+    enum: ['PENDING', 'COMPLETED', 'FAILED'],
+    default: 'PENDING'
+  },
+  seller_payout_amount: {
+    type: Number,
+    default: 0
+  },
+  driver_payout_status: {
+    type: String,
+    enum: ['PENDING', 'COMPLETED', 'FAILED'],
+    default: 'PENDING'
+  },
+  driver_payout_amount: {
+    type: Number,
+    default: 0
+  },
+  razorpay_order_id: {
+    type: String,
+    trim: true
+  },
+  razorpay_payment_id: {
+    type: String,
+    trim: true
+  },
+  razorpay_signature: {
+    type: String,
+    trim: true
   },
   order_status: {
     type: String,
     enum: [
       'PLACED',
       'CONFIRMED',
-      'DISPATCHED',
       'PICKED_UP',
+      'DISPATCHED',
       'OUT_FOR_DELIVERY',
       'DELIVERED',
       'CANCELLED',
@@ -85,6 +140,20 @@ const orderSchema = new mongoose.Schema({
     reported_by_driver: { type: String, default: '' },
     reported_at: { type: Date },
     penalty_charged_to_seller: { type: Number, default: 0 }
+  },
+  rating: {
+    type: Number,
+    min: 1,
+    max: 5,
+    default: null
+  },
+  review_comment: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  rated_at: {
+    type: Date
   }
 }, {
   timestamps: true

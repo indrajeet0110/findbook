@@ -10,7 +10,7 @@ import TomTomMap from '../../components/TomTomMap';
 import { DeliveryPartnerSkeleton } from '../../components/skeletons';
 
 export default function DeliveryPartnerPage() {
-  const { user, logout, showToast } = useApp();
+  const { user, logout, showToast, vite_back_url, authFetch } = useApp();
   const navigate = useNavigate();
 
   const [isOnline, setIsOnline] = useState(true);
@@ -30,7 +30,11 @@ export default function DeliveryPartnerPage() {
   });
   const [isLoading, setIsLoading] = useState(true);
 
-  // OTP Verification Modal State
+  // Pickup & Delivery OTP Verification Modal State
+  const [selectedTaskForPickup, setSelectedTaskForPickup] = useState(null);
+  const [pickupOtpInput, setPickupOtpInput] = useState('');
+  const [isVerifyingPickup, setIsVerifyingPickup] = useState(false);
+
   const [selectedTaskForDelivery, setSelectedTaskForDelivery] = useState(null);
   const [otpInput, setOtpInput] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
@@ -50,7 +54,7 @@ export default function DeliveryPartnerPage() {
     }
     setIsReportingIssue(true);
     try {
-      const res = await fetch(`http://localhost:5000/api/delivery/tasks/${selectedTaskForIssue._id}/report-issue`, {
+      const res = await authFetch(`${vite_back_url}/api/delivery/tasks/${selectedTaskForIssue._id}/report-issue`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -78,9 +82,9 @@ export default function DeliveryPartnerPage() {
     try {
       setIsLoading(true);
       const [metricsRes, tasksRes, historyRes] = await Promise.allSettled([
-        fetch('http://localhost:5000/api/delivery/metrics').then(r => r.json()),
-        fetch('http://localhost:5000/api/delivery/tasks').then(r => r.json()),
-        fetch('http://localhost:5000/api/delivery/history').then(r => r.json())
+        authFetch(`${vite_back_url}/api/delivery/metrics`).then(r => r.json()),
+        authFetch(`${vite_back_url}/api/delivery/tasks`).then(r => r.json()),
+        authFetch(`${vite_back_url}/api/delivery/history`).then(r => r.json())
       ]);
 
       if (metricsRes.status === 'fulfilled' && metricsRes.value?.data) {
@@ -103,10 +107,46 @@ export default function DeliveryPartnerPage() {
     loadDeliveryData();
   }, []);
 
+  // Verify Pickup OTP from Reseller Seller & Collect Book (Debits platform, credits seller payout)
+  const handleVerifyOtpAndCollect = async () => {
+    if (!pickupOtpInput || pickupOtpInput.trim().length < 4) {
+      showToast('Please enter the 4-digit seller pickup OTP', 'orange');
+      return;
+    }
+
+    try {
+      setIsVerifyingPickup(true);
+      const res = await authFetch(`${vite_back_url}/api/delivery/tasks/${selectedTaskForPickup._id}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'PICKED_UP',
+          otp: pickupOtpInput.trim()
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || 'Invalid Pickup OTP', 'orange');
+        setIsVerifyingPickup(false);
+        return;
+      }
+
+      showToast(`Book collected for Order <strong>#${selectedTaskForPickup.order_number}</strong>! Seller payout debited from platform.`, 'teal');
+      setSelectedTaskForPickup(null);
+      setPickupOtpInput('');
+      await loadDeliveryData();
+    } catch (err) {
+      showToast('Network error during pickup verification', 'orange');
+    } finally {
+      setIsVerifyingPickup(false);
+    }
+  };
+
   // Update Status to Out for Delivery
   const handleStartDelivery = async (task) => {
     try {
-      const res = await fetch(`http://localhost:5000/api/delivery/tasks/${task._id}/status`, {
+      const res = await authFetch(`${vite_back_url}/api/delivery/tasks/${task._id}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'OUT_FOR_DELIVERY' })
@@ -121,7 +161,7 @@ export default function DeliveryPartnerPage() {
     }
   };
 
-  // Complete Handover with 4-Digit OTP
+  // Complete Handover with 4-Digit Delivery OTP (Finalizes delivery & COD collection)
   const handleVerifyOtpAndDeliver = async () => {
     if (!otpInput || otpInput.trim().length < 4) {
       showToast('Please enter the 4-digit customer delivery OTP', 'orange');
@@ -130,7 +170,7 @@ export default function DeliveryPartnerPage() {
 
     try {
       setIsVerifying(true);
-      const res = await fetch(`http://localhost:5000/api/delivery/tasks/${selectedTaskForDelivery._id}/status`, {
+      const res = await authFetch(`${vite_back_url}/api/delivery/tasks/${selectedTaskForDelivery._id}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -146,7 +186,7 @@ export default function DeliveryPartnerPage() {
         return;
       }
 
-      showToast(`Order <strong>${selectedTaskForDelivery.order_number}</strong> successfully delivered!`, 'teal');
+      showToast(`Order <strong>${selectedTaskForDelivery.order_number}</strong> delivered successfully! Payment completed.`, 'teal');
       setSelectedTaskForDelivery(null);
       setOtpInput('');
       await loadDeliveryData();
@@ -424,17 +464,50 @@ export default function DeliveryPartnerPage() {
             </div>
 
             {showTomTomMap && (
-              <TomTomMap
-                center={[72.5714, 23.0225]}
-                zoom={12}
-                height="280px"
-                title="TomTom Logistics Fleet & Delivery Routes"
-                markers={[
-                  { lng: 72.5714, lat: 23.0225, label: 'Ahmedabad Logistics Hub', color: '#0B444C', popup: '🏬 <strong>FINDBOOKS Ahmedabad Central Hub</strong>' },
-                  { lng: 72.5850, lat: 23.0330, label: 'Delivery Courier Active', color: '#F39800', popup: '🚴 <strong>Active Delivery Agent</strong>' },
-                  { lng: 72.5500, lat: 23.0150, label: 'Student Pickup Point', color: '#10B981', popup: '📦 <strong>Books Reseller Pickup</strong>' }
-                ]}
-              />
+              deliveryTasks.length === 0 ? (
+                <div className="py-10 text-center bg-slate-50 rounded-2xl border border-slate-200 p-6 space-y-1">
+                  <MapPin className="w-6 h-6 text-slate-400 mx-auto mb-1" />
+                  <h4 className="font-bold text-xs text-slate-700">No Active Route Destinations</h4>
+                  <p className="text-[11px] text-slate-400">Map is empty because there are no pending collection or delivery tasks assigned to your fleet.</p>
+                </div>
+              ) : (
+                (() => {
+                  const hubLng = 72.5524;
+                  const hubLat = 23.0373;
+                  const markers = [
+                    {
+                      lng: hubLng,
+                      lat: hubLat,
+                      label: '🏢 Central Logistics Hub',
+                      color: '#0B444C',
+                      popup: '🏬 <b>FINDBOOKS Central Logistics Hub</b><br/>Navrangpura, Ahmedabad'
+                    },
+                    ...deliveryTasks.map((t) => {
+                      const isPickup = t.stage === 'PICKUP';
+                      const seed = ((t.order_number || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0) % 50) / 1000;
+                      const lng = isPickup ? (72.5400 + seed * 0.03) : (72.5200 + seed * 0.05);
+                      const lat = isPickup ? (23.0300 + seed * 0.03) : (23.0150 + seed * 0.04);
+                      return {
+                        lng,
+                        lat,
+                        label: `${isPickup ? '📦 Pickup' : '🚀 Drop'}: #${t.order_number}`,
+                        color: isPickup ? '#F39800' : '#2563EB',
+                        popup: `<b>${isPickup ? '📦 Reseller Book Collection' : '🚀 Customer Doorstep Delivery'}</b><br/>Order: <b>#${t.order_number}</b><br/>${isPickup ? `Seller: <b>${t.sellerName}</b>` : `Customer: <b>${t.customerName}</b>`}<br/>Location: ${isPickup ? t.sellerAddress : t.address}<br/>${t.payment_method === 'COD' && !isPickup ? `<span style="color:#e11d48;font-weight:bold;">Collect Cash: ₹${t.total_amount}</span>` : '<span style="color:#059669;font-weight:bold;">Prepaid Online</span>'}`
+                      };
+                    })
+                  ];
+
+                  return (
+                    <TomTomMap
+                      center={[hubLng, hubLat]}
+                      zoom={12}
+                      height="300px"
+                      title={`Live Delivery Route Pinpoints (${deliveryTasks.length} Assigned Stops)`}
+                      markers={markers}
+                    />
+                  );
+                })()
+              )
             )}
 
             {deliveryTasks.length === 0 ? (
@@ -451,18 +524,27 @@ export default function DeliveryPartnerPage() {
                     t.customerName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
                     t.address?.toLowerCase().includes(searchQuery.toLowerCase())
                   )
-                  .map((task) => (
+                  .map((task) => {
+                    const isPickupStage = task.stage === 'PICKUP' || task.order_status === 'PLACED' || task.order_status === 'CONFIRMED';
+
+                    return (
                     <div
                       key={task._id}
-                      className="p-5 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-4 hover:border-[#0B444C]/40 transition flex flex-col justify-between"
+                      className={`p-5 rounded-2xl border transition flex flex-col justify-between space-y-4 ${
+                        isPickupStage
+                          ? 'border-amber-200 bg-amber-50/20 hover:border-amber-400/60'
+                          : 'border-slate-200 bg-slate-50/40 hover:border-[#0B444C]/40'
+                      }`}
                     >
                       <div className="space-y-3">
-                        {/* Order Number & Status Badge */}
+                        {/* Order Number & Stage Badge */}
                         <div className="flex items-center justify-between border-b border-slate-200/60 pb-2.5">
                           <div className="flex items-center gap-2">
                             <span className="font-mono font-black text-sm text-[#0B444C]">{task.order_number}</span>
-                            <span className="bg-sky-100 text-sky-800 text-[10px] font-bold px-2 py-0.5 rounded">
-                              {task.order_status}
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                              isPickupStage ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-sky-100 text-sky-800'
+                            }`}>
+                              {isPickupStage ? '📦 Stage 1: Reseller Pickup' : '🚚 Stage 2: Customer Delivery'}
                             </span>
                           </div>
                           <span className="text-xs font-semibold text-slate-500 flex items-center gap-1">
@@ -470,42 +552,67 @@ export default function DeliveryPartnerPage() {
                           </span>
                         </div>
 
-                        {/* Customer & Address Details */}
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="space-y-0.5">
-                            <h4 className="font-bold text-slate-900 text-sm">{task.customerName}</h4>
-                            <p className="text-xs text-slate-600 leading-snug">{task.address}</p>
-                            {task.landmark && (
-                              <p className="text-[11px] text-slate-400 italic">Landmark: {task.landmark}</p>
-                            )}
+                        {/* Location Details based on Stage */}
+                        {isPickupStage ? (
+                          <div className="flex items-start justify-between gap-2 p-3 bg-amber-50/60 rounded-xl border border-amber-200">
+                            <div className="space-y-0.5">
+                              <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 block">Pickup from Reseller Seller</span>
+                              <h4 className="font-bold text-slate-900 text-sm">{task.sellerName}</h4>
+                              <p className="text-xs text-slate-600 leading-snug">{task.sellerAddress}</p>
+                            </div>
+                            <a
+                              href={`tel:${task.sellerPhone}`}
+                              className="p-2 bg-amber-100 text-amber-900 hover:bg-amber-200 rounded-xl border border-amber-300 transition shrink-0"
+                              title="Call Seller"
+                            >
+                              <Phone className="w-4 h-4" />
+                            </a>
                           </div>
-                          <a
-                            href={`tel:${task.phone}`}
-                            className="p-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-xl border border-emerald-200 transition shrink-0"
-                            title="Call Customer"
-                          >
-                            <Phone className="w-4 h-4" />
-                          </a>
-                        </div>
+                        ) : (
+                          <div className="flex items-start justify-between gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                            <div className="space-y-0.5">
+                              <span className="text-[10px] font-extrabold uppercase tracking-wider text-teal-800 block">Deliver to Customer</span>
+                              <h4 className="font-bold text-slate-900 text-sm">{task.customerName}</h4>
+                              <p className="text-xs text-slate-600 leading-snug">{task.address}</p>
+                            </div>
+                            <a
+                              href={`tel:${task.phone}`}
+                              className="p-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-xl border border-emerald-200 transition shrink-0"
+                              title="Call Customer"
+                            >
+                              <Phone className="w-4 h-4" />
+                            </a>
+                          </div>
+                        )}
 
-                        {/* Package Contents & Payment Badge */}
+                        {/* Package Contents & Financial Status */}
                         <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-1.5 text-xs">
                           <div className="flex items-center justify-between">
-                            <span className="text-slate-500 font-medium">Package items:</span>
-                            <strong className="text-slate-800">{task.books?.length || 1} book(s)</strong>
+                            <span className="text-slate-500 font-medium">Book Item(s):</span>
+                            <strong className="text-slate-800 truncate max-w-[180px]">{task.books?.join(', ') || 'Academic Book'}</strong>
                           </div>
-                          <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                            <span className="text-slate-500 font-medium">Payment to Collect:</span>
-                            {task.amountToCollect > 0 ? (
-                              <span className="font-black text-rose-600 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
-                                Cash on Delivery: ₹{task.amountToCollect}
+
+                          {isPickupStage ? (
+                            <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                              <span className="text-slate-500 font-medium">Seller Payout (on Pickup OTP):</span>
+                              <span className="font-black text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                                ₹{task.seller_payout_amount || 0} to Seller
                               </span>
-                            ) : (
-                              <span className="font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                Prepaid (₹0 to Collect)
-                              </span>
-                            )}
-                          </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                              <span className="text-slate-500 font-medium">Customer Payment:</span>
+                              {task.amountToCollect > 0 ? (
+                                <span className="font-black text-rose-600 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                                  Cash on Delivery: Collect ₹{task.amountToCollect}
+                                </span>
+                              ) : (
+                                <span className="font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                                  Prepaid Online (₹0 to Collect)
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -531,14 +638,25 @@ export default function DeliveryPartnerPage() {
                       <div className="space-y-2 pt-2 border-t border-slate-200/60">
                         <div className="grid grid-cols-2 gap-2">
                           <button
-                            onClick={() => handleOpenMaps(task.address)}
+                            onClick={() => handleOpenMaps(isPickupStage ? task.sellerAddress : task.address)}
                             className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition cursor-pointer flex items-center justify-center gap-1.5"
                           >
                             <Navigation className="w-3.5 h-3.5 text-blue-600" />
                             <span>Navigate</span>
                           </button>
 
-                          {task.order_status === 'PLACED' || task.order_status === 'CONFIRMED' ? (
+                          {isPickupStage ? (
+                            <button
+                              onClick={() => {
+                                setSelectedTaskForPickup(task);
+                                setPickupOtpInput('');
+                              }}
+                              className="py-2 px-3 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                              <span>Verify Pickup OTP</span>
+                            </button>
+                          ) : task.order_status === 'PICKED_UP' ? (
                             <button
                               onClick={() => handleStartDelivery(task)}
                               className="py-2 px-3 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
@@ -555,7 +673,7 @@ export default function DeliveryPartnerPage() {
                               className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
                             >
                               <KeyRound className="w-3.5 h-3.5" />
-                              <span>Verify &amp; Deliver</span>
+                              <span>Verify Delivery OTP</span>
                             </button>
                           )}
                         </div>
@@ -571,11 +689,12 @@ export default function DeliveryPartnerPage() {
                           className="w-full py-1.5 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200/80 transition cursor-pointer flex items-center justify-center gap-1.5"
                         >
                           <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
-                          <span>Report Pickup / Collection Issue</span>
+                          <span>Report Collection / Delivery Issue</span>
                         </button>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
               </div>
             )}
           </div>
@@ -689,7 +808,79 @@ export default function DeliveryPartnerPage() {
         )}
       </main>
 
-      {/* ================= OTP VERIFICATION MODAL (MATCHING ADMIN MODAL STYLE) ================= */}
+      {/* ================= 1. RESELLER PICKUP OTP VERIFICATION MODAL ================= */}
+      {selectedTaskForPickup && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center">
+                  <Package className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 text-sm">Reseller Book Collection</h3>
+                  <p className="text-[10px] text-slate-500 font-mono">{selectedTaskForPickup.order_number}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedTaskForPickup(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3.5 text-xs">
+              <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200 space-y-1">
+                <span className="text-[10px] font-bold text-amber-900 uppercase">Collect from Seller:</span>
+                <div className="font-bold text-slate-900">{selectedTaskForPickup.sellerName}</div>
+                <div className="text-slate-500 text-[11px] leading-snug">{selectedTaskForPickup.sellerAddress}</div>
+                <div className="pt-1.5 font-black text-amber-800">
+                  Seller Payout: ₹{selectedTaskForPickup.seller_payout_amount} (Debited from platform upon OTP)
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 block text-[11px]">
+                  Enter Seller 4-Digit Pickup OTP *
+                </label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  placeholder="e.g. 4821"
+                  value={pickupOtpInput}
+                  onChange={(e) => setPickupOtpInput(e.target.value.replace(/\D/g, ''))}
+                  className="w-full text-center text-2xl font-mono tracking-widest font-black py-2.5 rounded-xl border-2 border-[#F39800] bg-slate-50 text-slate-900 focus:outline-none focus:bg-white"
+                />
+                <p className="text-[10px] text-slate-400 text-center">
+                  (Ask the book reseller for the 4-digit Pickup OTP: <strong className="text-slate-800 font-mono">{selectedTaskForPickup.pickup_otp}</strong>)
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTaskForPickup(null)}
+                  className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isVerifyingPickup}
+                  onClick={handleVerifyOtpAndCollect}
+                  className="py-2.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black rounded-xl shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{isVerifyingPickup ? 'Verifying...' : 'Confirm Pickup'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= 2. DOORSTEP DELIVERY OTP VERIFICATION MODAL ================= */}
       {selectedTaskForDelivery && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in fade-in zoom-in-95 duration-150">
@@ -815,9 +1006,9 @@ export default function DeliveryPartnerPage() {
 
               {issueType === 'SELLER_SOLD_OUTSIDE' && (
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 space-y-1 text-[11px]">
-                  <strong>⚠️ Platform Policy Penalty:</strong>
+                  <strong>⚠️ Platform Policy Penalty (15%):</strong>
                   <p>
-                    Because the seller sold the book outside without deleting the listing, the <strong>15% platform commission will be debited</strong> from their reseller account. An automated notification with your explanation will be dispatched to the buyer and admin.
+                    Because the seller sold the book outside after customer purchase, a <strong>15% penalty (₹{Math.max(25, Math.round((selectedTaskForIssue.total_amount || 0) * 0.15))})</strong> will be debited from their reseller account and credited to the platform. The buyer will receive a 100% full refund immediately.
                   </p>
                 </div>
               )}

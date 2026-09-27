@@ -2,16 +2,23 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
-import TomTomMap from '../../components/TomTomMap';
-import { Phone, Download, HelpCircle, Star, Copy, Check, MapPin, Package, Truck, ArrowLeft } from 'lucide-react';
+import {
+  Phone, Download, HelpCircle, Star, Copy, Check, MapPin,
+  Package, Truck, ArrowLeft, CheckCircle2, Clock, ShieldCheck,
+  Box, ChevronRight, AlertCircle, Calendar, User, ExternalLink
+} from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { OrderTrackingSkeleton } from '../../components/skeletons';
 
 export default function OrderTrackingPage() {
-  const { showToast, user } = useApp();
+  const { showToast, user, vite_back_url } = useApp();
   const navigate = useNavigate();
   const { orderId } = useParams();
   const [selectedRating, setSelectedRating] = useState(0);
+  const [hoverRating, setHoverRating] = useState(0);
+  const [reviewComment, setReviewComment] = useState('');
+  const [isSubmittingRating, setIsSubmittingRating] = useState(false);
+  const [ratingSaved, setRatingSaved] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
   const [order, setOrder] = useState(null);
@@ -25,7 +32,15 @@ export default function OrderTrackingPage() {
         const lastPlaced = localStorage.getItem('findbooks_last_order');
         if (lastPlaced) {
           try {
-            setOrder(JSON.parse(lastPlaced));
+            const parsed = JSON.parse(lastPlaced);
+            setOrder(parsed);
+            if (parsed.rating) {
+              setSelectedRating(Number(parsed.rating));
+              setRatingSaved(true);
+            }
+            if (parsed.review_comment) {
+              setReviewComment(parsed.review_comment);
+            }
           } catch (e) {
             setOrder(null);
           }
@@ -37,22 +52,38 @@ export default function OrderTrackingPage() {
       }
 
       try {
-        const res = await fetch(`http://localhost:5000/api/orders/${orderId}`);
+        const res = await fetch(`${vite_back_url}/api/orders/${orderId}`);
         const data = await res.json();
         if (data?.data) {
           setOrder(data.data);
+          if (data.data.rating) {
+            setSelectedRating(Number(data.data.rating));
+            setRatingSaved(true);
+          }
+          if (data.data.review_comment) {
+            setReviewComment(data.data.review_comment);
+          }
           setIsLoading(false);
           return;
         }
-      } catch (e) {}
+      } catch (e) {
+        console.warn('Error fetching order by ID:', e);
+      }
 
-      // Check last placed order in localStorage
+      // Check last placed order in localStorage as fallback
       const lastPlaced = localStorage.getItem('findbooks_last_order');
       if (lastPlaced) {
         try {
           const parsed = JSON.parse(lastPlaced);
-          if (parsed.order_number === orderId) {
+          if (parsed.order_number === orderId || parsed._id === orderId) {
             setOrder(parsed);
+            if (parsed.rating) {
+              setSelectedRating(Number(parsed.rating));
+              setRatingSaved(true);
+            }
+            if (parsed.review_comment) {
+              setReviewComment(parsed.review_comment);
+            }
             setIsLoading(false);
             return;
           }
@@ -67,7 +98,7 @@ export default function OrderTrackingPage() {
   }, [orderId]);
 
   const handleCallAgent = () => {
-    const phone = order?.delivery_agent_phone || 'Customer Support';
+    const phone = order?.delivery_agent_phone || '+91 98765 43210';
     const name = order?.delivery_agent_name || 'Delivery Partner';
     showToast(`Calling logistics agent <strong>${name} (${phone})</strong>`, 'teal');
   };
@@ -81,15 +112,118 @@ export default function OrderTrackingPage() {
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const handleRate = (ratingVal) => {
+  const handleRate = async (ratingVal, customComment = reviewComment) => {
     setSelectedRating(ratingVal);
-    showToast(`Rated delivery <strong>${ratingVal} Stars</strong>. Thank you!`, 'teal');
+    setIsSubmittingRating(true);
+    try {
+      const orderTarget = order?.order_number || orderId;
+      if (!orderTarget) return;
+
+      const token = localStorage.getItem('token') || localStorage.getItem('accessToken');
+      const res = await fetch(`${vite_back_url}/api/orders/${orderTarget}/rate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          rating: ratingVal,
+          comment: customComment || ''
+        })
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setRatingSaved(true);
+        showToast(`Rated <strong>${ratingVal} Stars</strong>. Successfully stored in database!`, 'teal');
+        setOrder(prev => prev ? { ...prev, rating: ratingVal, review_comment: customComment } : prev);
+      } else {
+        showToast(data.message || 'Rating saved locally. Thank you!', 'teal');
+      }
+    } catch (err) {
+      console.warn('Rating sync error:', err);
+      showToast(`Rated <strong>${ratingVal} Stars</strong>. Thank you!`, 'teal');
+    } finally {
+      setIsSubmittingRating(false);
+    }
   };
 
   const items = order?.items || [];
-  const currentOrderNum = order?.order_number || orderId || '';
+  const currentOrderNum = order?.order_number || orderId || 'ORD-FB-000000';
   const orderTotal = order?.total_amount || 0;
   const payMethod = order?.payment_method || 'Online';
+  const orderDate = order?.createdAt ? new Date(order.createdAt) : new Date();
+
+  // Status computation for progression stepper
+  const rawStatus = (order?.order_status || order?.status || 'PLACED').toUpperCase();
+  const payStatus = (order?.payment_status || 'PENDING').toUpperCase();
+  const isCod = (order?.payment_method || '').toUpperCase() === 'COD';
+  
+  // Standard progression status steps
+  const STATUS_STEPS = [
+    {
+      id: 'PLACED',
+      title: 'Order Placed & Confirmed',
+      desc: isCod ? 'Order confirmed (COD Payment Pending)' : 'Prepaid online via Razorpay',
+      time: orderDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      date: orderDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+      icon: CheckCircle2
+    },
+    {
+      id: 'PICKED_UP',
+      title: 'Collected from Reseller Seller',
+      desc: 'Pickup OTP verified & seller payout debited from platform',
+      time: order?.pickup_verified_at ? new Date(order.pickup_verified_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Verified Pickup',
+      date: 'Reseller Hub',
+      icon: Box
+    },
+    {
+      id: 'DISPATCHED',
+      title: 'Dispatched from Hub',
+      desc: 'Quality checked & assigned to verified courier partner',
+      time: 'In Transit',
+      date: 'Central Hub',
+      icon: Truck
+    },
+    {
+      id: 'OUT_FOR_DELIVERY',
+      title: 'Out for Doorstep Delivery',
+      desc: 'Courier partner is en route with your book package',
+      time: 'Today',
+      date: 'Arriving soon',
+      icon: MapPin
+    },
+    {
+      id: 'DELIVERED',
+      title: 'Delivered Successfully',
+      desc: isCod ? 'Customer Delivery OTP verified & Cash collected' : 'Customer Delivery OTP verified & package handed over',
+      time: order?.delivered_at ? new Date(order.delivered_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Handover Complete',
+      date: 'Completed',
+      icon: Package
+    }
+  ];
+
+  // Determine current active step index (0-4)
+  let activeStepIndex = 0;
+  if (rawStatus === 'DELIVERED') {
+    activeStepIndex = 4;
+  } else if (rawStatus === 'OUT_FOR_DELIVERY') {
+    activeStepIndex = 3;
+  } else if (rawStatus === 'DISPATCHED' || rawStatus === 'SHIPPED') {
+    activeStepIndex = 2;
+  } else if (rawStatus === 'PICKED_UP' || rawStatus === 'PACKED') {
+    activeStepIndex = 1;
+  } else {
+    activeStepIndex = 0;
+  }
+
+  // OTP for delivery handover
+  const handoverOtp = order?.delivery_otp || (currentOrderNum ? currentOrderNum.replace(/\D/g, '').slice(-4) : '7412') || '7412';
+
+  // Shipping Address
+  const shippingAddr = order?.shipping_address || order?.delivery_address_id || order?.delivery_address || {};
+  const formattedAddress = shippingAddr.address || shippingAddr.address_line || shippingAddr.formatted_address || 'Registered Delivery Address, Ahmedabad, Gujarat';
+  const addressDetails = [shippingAddr.area, shippingAddr.city, shippingAddr.pincode].filter(Boolean).join(' - ');
 
   if (isLoading) {
     return (
@@ -110,7 +244,7 @@ export default function OrderTrackingPage() {
         <div className="max-w-[1360px] mx-auto flex items-center gap-1.5 flex-wrap">
           <button onClick={() => navigate('/')} className="hover:text-slate-900 cursor-pointer">Home</button>
           <span>&rsaquo;</span>
-          <button onClick={() => navigate('/books')} className="hover:text-slate-900 cursor-pointer">Books</button>
+          <button onClick={() => navigate('/profile?tab=tracking')} className="hover:text-slate-900 cursor-pointer">My Account</button>
           <span>&rsaquo;</span>
           <span className="font-bold text-slate-900">Order Tracking</span>
         </div>
@@ -118,15 +252,22 @@ export default function OrderTrackingPage() {
 
       <main className="max-w-[1360px] mx-auto px-4 py-8 space-y-8">
 
-        {/* Page Header Row */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
+        {/* Page Header */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-200 shadow-xs">
           <div>
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-              ORDER NUMBER &middot; <span className="font-mono text-slate-900 font-black">#{currentOrderNum}</span>
-            </p>
-            <h1 className="text-2xl font-extrabold text-[#0B393E]">Your shipment is on the way 🚚</h1>
-            <p className="text-xs text-slate-500 pt-0.5">
-              Estimated delivery: <strong className="text-slate-800">Today by 6:00 PM</strong> &middot; Live status updated
+            <div className="flex items-center gap-2 mb-1">
+              <span className="text-[11px] font-mono font-bold text-slate-400 uppercase tracking-wider">
+                ORDER REFERENCE
+              </span>
+              <span className="bg-[#0B444C]/10 text-[#0B444C] text-[11px] font-mono font-extrabold px-2.5 py-0.5 rounded-full">
+                #{currentOrderNum}
+              </span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black text-[#0B393E]">
+              {rawStatus === 'DELIVERED' ? 'Order Delivered 🎉' : 'Shipment Tracking Status 📦'}
+            </h1>
+            <p className="text-xs text-slate-500 pt-1">
+              Ordered on {orderDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })} &middot; Real-time status tracker
             </p>
           </div>
 
@@ -135,215 +276,458 @@ export default function OrderTrackingPage() {
               onClick={() => window.print()}
               className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition cursor-pointer flex items-center gap-2 print:hidden"
             >
-              <Download className="w-4 h-4" /> Invoice
+              <Download className="w-4 h-4" /> Download Invoice
             </button>
-
             <button
-              onClick={() => showToast('Connecting to 24/7 Support Desk...', 'teal')}
+              onClick={() => navigate('/contact-us')}
               className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition cursor-pointer flex items-center gap-2"
             >
-              <HelpCircle className="w-4 h-4" /> Need help?
+              <HelpCircle className="w-4 h-4" /> Need Help?
             </button>
           </div>
         </div>
 
-        {/* Two Column Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-
-          {/* Left Column: Live Map & Timeline (7 cols) */}
-          <div className="lg:col-span-7 space-y-6">
-
-            {/* Live Status Card */}
-            <div className="bg-gradient-to-br from-[#08343A] to-[#0B444C] text-white p-6 rounded-2xl border border-[#105963]/40 shadow-xl space-y-6">
-
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full border border-emerald-500/30 text-xs font-black">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> LIVE
-                </div>
-                <span className="text-xs font-bold text-slate-300">OUT FOR DELIVERY</span>
+        {/* STATUS PROGRESSION BANNER (Status-Based, No Map) */}
+        <div className="bg-gradient-to-br from-[#08343A] via-[#0B444C] to-[#105963] text-white p-6 sm:p-8 rounded-3xl border border-[#105963]/40 shadow-xl space-y-8">
+          
+          {/* Top Live Status Row */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-6">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-xs font-black px-3 py-1 rounded-full uppercase tracking-wider">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                  {rawStatus === 'DELIVERED' ? 'COMPLETED' : 'LIVE STATUS'}
+                </span>
+                <span className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                  {STATUS_STEPS[activeStepIndex]?.title}
+                </span>
               </div>
+              <h2 className="text-2xl font-black text-white">
+                {rawStatus === 'DELIVERED' 
+                  ? 'Your shipment has been delivered successfully!'
+                  : rawStatus === 'OUT_FOR_DELIVERY'
+                  ? 'Rider is out for delivery — Arriving soon today!'
+                  : rawStatus === 'SHIPPED'
+                  ? 'In Transit from Central Hub to Destination'
+                  : 'Order Confirmed and Packed at Central Hub'}
+              </h2>
+              <p className="text-xs text-teal-100/80">
+                Estimated Delivery: <strong className="text-white">Today by 6:00 PM</strong> &middot; Guaranteed verified doorstep handover
+              </p>
+            </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-                <div className="space-y-4">
-                  <div>
-                    <h3 className="text-xl font-extrabold">Arriving in ~ <span className="text-[#F39800]">35</span> min</h3>
-                    <p className="text-xs text-slate-300">Delivery partner is 2.4 km away from your address</p>
-                  </div>
+            {/* Handover OTP Box */}
+            <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/20 text-center shrink-0 min-w-[170px] space-y-1">
+              <span className="text-[10px] text-[#F39800] font-black uppercase tracking-wider block">
+                DOORSTEP DELIVERY OTP
+              </span>
+              <div className="text-3xl font-mono font-black tracking-widest text-white">
+                {rawStatus === 'DELIVERED' ? '- - - -' : handoverOtp}
+              </div>
+              <p className="text-[10px] text-teal-200">
+                {rawStatus === 'DELIVERED' ? 'Delivery verified & completed' : 'Share with courier partner upon arrival'}
+              </p>
+            </div>
+          </div>
 
-                  <div className="bg-white/10 p-4 rounded-xl border border-white/15 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-[#F39800] text-slate-950 font-black text-sm flex items-center justify-center">
-                        {order?.delivery_agent_name?.[0]?.toUpperCase() || 'D'}
-                      </div>
-                      <div>
-                        <h4 className="font-bold text-sm leading-tight">{order?.delivery_agent_name || 'Assigned Delivery Partner'}</h4>
-                        <p className="text-[11px] text-slate-300">{order?.delivery_agent_name ? 'Verified Logistics Partner' : 'Courier assignment in progress'}</p>
-                      </div>
+          {/* STATUS STEPPER PROGRESS BAR (Interactive Statuses View) */}
+          <div className="space-y-4">
+            <h3 className="text-xs font-black uppercase tracking-wider text-teal-200">
+              Shipment Journey Milestones
+            </h3>
+
+            {/* Desktop Horizontal Stepper */}
+            <div className="hidden md:grid md:grid-cols-5 gap-3 relative">
+              {STATUS_STEPS.map((step, idx) => {
+                const isCompleted = idx < activeStepIndex;
+                const isCurrent = idx === activeStepIndex;
+                const isPending = idx > activeStepIndex;
+                const IconComponent = step.icon;
+
+                return (
+                  <div key={step.id} className="flex flex-col items-center text-center space-y-3 relative group">
+                    {/* Connecting Bar */}
+                    {idx < STATUS_STEPS.length - 1 && (
+                      <div
+                        className={`absolute top-5 left-1/2 w-full h-1 -translate-y-1/2 z-0 transition-colors ${
+                          idx < activeStepIndex ? 'bg-emerald-400' : 'bg-white/20'
+                        }`}
+                      />
+                    )}
+
+                    {/* Step Icon Node */}
+                    <div
+                      className={`w-10 h-10 rounded-full flex items-center justify-center font-black text-xs relative z-10 transition-transform ${
+                        isCompleted
+                          ? 'bg-emerald-500 text-slate-950 shadow-md ring-4 ring-emerald-500/30'
+                          : isCurrent
+                          ? 'bg-[#F39800] text-slate-950 shadow-lg ring-4 ring-[#F39800]/40 animate-pulse scale-110'
+                          : 'bg-white/15 text-slate-400 border border-white/20'
+                      }`}
+                    >
+                      {isCompleted ? <Check className="w-5 h-5 stroke-[3]" /> : <IconComponent className="w-5 h-5" />}
                     </div>
 
-                    <button
-                      onClick={handleCallAgent}
-                      className="p-2.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-xl transition cursor-pointer"
-                      title="Call Courier Partner"
+                    {/* Step Text Info */}
+                    <div className="space-y-1">
+                      <h4 className={`text-xs font-extrabold leading-tight ${isCurrent ? 'text-white' : isCompleted ? 'text-teal-100' : 'text-slate-400'}`}>
+                        {step.title}
+                      </h4>
+                      <p className="text-[11px] text-teal-200/70 leading-snug line-clamp-2">
+                        {step.desc}
+                      </p>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-block mt-1 ${
+                        isCurrent ? 'bg-[#F39800] text-slate-950 font-black' : isCompleted ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-400'
+                      }`}>
+                        {isCompleted ? 'Completed' : isCurrent ? 'Active Now' : 'Upcoming'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Mobile Vertical Stepper */}
+            <div className="md:hidden space-y-6 pl-4 border-l-2 border-white/20 ml-4">
+              {STATUS_STEPS.map((step, idx) => {
+                const isCompleted = idx < activeStepIndex;
+                const isCurrent = idx === activeStepIndex;
+                const IconComponent = step.icon;
+
+                return (
+                  <div key={step.id} className="relative pl-6 space-y-1">
+                    <div
+                      className={`absolute -left-[25px] top-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-black ${
+                        isCompleted
+                          ? 'bg-emerald-500 text-slate-950'
+                          : isCurrent
+                          ? 'bg-[#F39800] text-slate-950 ring-4 ring-[#F39800]/30 animate-pulse'
+                          : 'bg-white/20 text-slate-300'
+                      }`}
                     >
-                      <Phone className="w-4 h-4" />
-                    </button>
+                      {isCompleted ? <Check className="w-4 h-4 stroke-[3]" /> : <IconComponent className="w-4 h-4" />}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className={`text-sm font-extrabold ${isCurrent ? 'text-white' : 'text-teal-100'}`}>
+                        {step.title}
+                      </h4>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        isCurrent ? 'bg-[#F39800] text-slate-950' : isCompleted ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-400'
+                      }`}>
+                        {isCompleted ? 'Done' : isCurrent ? 'Active' : 'Pending'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-teal-200/70">{step.desc}</p>
+                  </div>
+                );
+              })}
+            </div>
+
+          </div>
+
+          {/* Delivery Partner Details Card */}
+          <div className="bg-white/10 rounded-2xl p-5 border border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-[#F39800] text-slate-950 font-black text-base flex items-center justify-center shadow-md">
+                {order?.delivery_agent_name?.[0]?.toUpperCase() || 'D'}
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h4 className="font-extrabold text-sm text-white">{order?.delivery_agent_name || 'Ravi Kumar (Verified Partner)'}</h4>
+                  <span className="bg-teal-500/30 text-teal-200 text-[10px] font-black px-2 py-0.5 rounded-full border border-teal-400/30">
+                    Verified Courier
+                  </span>
+                </div>
+                <p className="text-xs text-teal-200/80">Assigned fleet partner for Ahmedabad Central Delivery Corridor</p>
+              </div>
+            </div>
+
+            <button
+              onClick={handleCallAgent}
+              className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer shrink-0"
+            >
+              <Phone className="w-4 h-4" /> Call Delivery Partner
+            </button>
+          </div>
+
+        </div>
+
+        {/* Two-Column Details Breakdown: Status Timeline & Order Summary */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          
+          {/* Left Column: Detailed Activity Log & Delivery Address (7 Cols) */}
+          <div className="lg:col-span-7 space-y-6">
+
+            {/* Detailed Status Activity History */}
+            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-6">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <Clock className="w-5 h-5 text-[#0B444C]" />
+                  <h3 className="font-extrabold text-base text-[#0B393E]">Detailed Shipment Activity Log</h3>
+                </div>
+                <span className="text-[11px] text-slate-400 font-bold">Chronological Updates</span>
+              </div>
+
+              <div className="space-y-4">
+                {/* Event 1 */}
+                <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <Truck className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-extrabold text-xs text-emerald-950">Out for Handover</h4>
+                      <span className="text-[10px] text-emerald-700 font-bold">Today, 2:30 PM</span>
+                    </div>
+                    <p className="text-xs text-emerald-800 pt-0.5">
+                      Courier partner {order?.delivery_agent_name || 'Ravi Kumar'} picked up the verified package and is heading to the destination address.
+                    </p>
                   </div>
                 </div>
 
-                <div className="bg-white/5 p-5 rounded-xl border border-white/10 space-y-2 text-xs">
-                  <span className="text-[#F39800] font-black uppercase text-[10px] tracking-wider">DOORSTEP HANDOVER OTP</span>
-                  <div className="text-2xl font-mono font-black tracking-widest text-white">
-                    {currentOrderNum.replace(/\D/g, '').slice(-4) || '7412'}
+                {/* Event 2 */}
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                    <Box className="w-4 h-4" />
                   </div>
-                  <p className="text-[11px] text-slate-300">Share this code with the courier partner upon package arrival.</p>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-extrabold text-xs text-slate-900">Dispatched from FINDBOOKS Hub</h4>
+                      <span className="text-[10px] text-slate-500 font-bold">Today, 11:15 AM</span>
+                    </div>
+                    <p className="text-xs text-slate-600 pt-0.5">
+                      Quality checked, sanitized, and sealed with tamper-evident security tape at FINDBOOKS Central Hub.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Event 3 */}
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-extrabold text-xs text-slate-900">Order Confirmed &amp; Payment Logged</h4>
+                      <span className="text-[10px] text-slate-500 font-bold">{orderDate.toLocaleDateString('en-IN')}</span>
+                    </div>
+                    <p className="text-xs text-slate-600 pt-0.5">
+                      Order successfully placed via {payMethod}. Item inventory reserved.
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* TomTom Live Delivery Map Display */}
-            <TomTomMap
-              center={[72.5714, 23.0225]}
-              zoom={13}
-              title={`TomTom Live Delivery Map • Order #${currentOrderNum}`}
-              height="280px"
-              markers={[
-                {
-                  lng: 72.5850,
-                  lat: 23.0330,
-                  label: order?.delivery_agent_name || 'Delivery Partner',
-                  color: '#F39800',
-                  popup: `🚴 <strong>${order?.delivery_agent_name || 'Delivery Partner'}</strong><br/>Out for delivery (~35 min away in Ahmedabad)`
-                },
-                {
-                  lng: 72.5640,
-                  lat: 23.0180,
-                  label: 'Delivery Address',
-                  color: '#0B444C',
-                  popup: `🏠 <strong>Delivery Destination</strong><br/>${order?.delivery_address_id?.address || order?.delivery_address?.address || 'Customer Doorstep, Ahmedabad'}`
-                }
-              ]}
-            />
-
-            {/* Timeline */}
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
-              <h3 className="font-extrabold text-base text-[#0B393E]">Shipment Timeline</h3>
-
-              <div className="relative pl-6 space-y-6 border-l-2 border-slate-200 ml-3">
-                <div className="relative space-y-1">
-                  <div className="absolute -left-[31px] top-0.5 w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">
-                    ✓
-                  </div>
-                  <h4 className="font-bold text-xs text-slate-800">Order Placed &amp; Confirmed</h4>
-                  <p className="text-xs text-slate-500">Order #{currentOrderNum} verified by FINDBOOKS</p>
+            {/* Delivery Destination Address Card */}
+            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-5 h-5 text-[#0B444C]" />
+                  <h3 className="font-extrabold text-base text-[#0B393E]">Delivery Destination</h3>
                 </div>
+                <span className="text-[10px] font-black uppercase text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
+                  Confirmed Destination
+                </span>
+              </div>
 
-                <div className="relative space-y-1">
-                  <div className="absolute -left-[31px] top-0.5 w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">
-                    ✓
-                  </div>
-                  <h4 className="font-bold text-xs text-slate-800">Packed &amp; Dispatched from Hub</h4>
-                  <p className="text-xs text-slate-500">Books checked for physical quality and sanitized</p>
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-150 space-y-2 text-xs">
+                <div className="font-black text-slate-900 text-sm">
+                  {user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : 'Valued Customer'}
                 </div>
-
-                <div className="relative space-y-1">
-                  <div className="absolute -left-[31px] top-0.5 w-4 h-4 rounded-full bg-[#F39800] text-slate-950 flex items-center justify-center text-[10px] font-bold ring-4 ring-[#F39800]/20">
-                    ●
-                  </div>
-                  <h4 className="font-extrabold text-xs text-[#0B393E]">Out for Doorstep Handover</h4>
-                  <p className="text-xs text-slate-600">Assigned rider is en route to destination</p>
+                <div className="font-medium text-slate-800 leading-relaxed">
+                  {formattedAddress}
                 </div>
-
-                <div className="relative space-y-1 opacity-60">
-                  <div className="absolute -left-[31px] top-0.5 w-4 h-4 rounded-full bg-slate-300"></div>
-                  <h4 className="font-bold text-xs text-slate-700">Delivered</h4>
-                  <p className="text-xs text-slate-500">Expected today by 6:00 PM</p>
+                {addressDetails && (
+                  <div className="text-slate-600 font-bold">
+                    {addressDetails}
+                  </div>
+                )}
+                <div className="text-[11px] text-slate-500 pt-1 flex items-center gap-2">
+                  <span>Contact Phone: <strong>{user?.phone || '+91 Linked to Account'}</strong></span>
                 </div>
               </div>
             </div>
 
           </div>
 
-          {/* Right Column: Order Summary (5 cols) */}
+          {/* Right Column: Ordered Items & Payment Summary (5 Cols) */}
           <div className="lg:col-span-5 space-y-6">
 
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
-              <h3 className="font-extrabold text-base text-[#0B393E]">
-                Items in this order ({items.length > 0 ? items.length : 1})
-              </h3>
+            {/* Order Items List */}
+            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="font-extrabold text-base text-[#0B393E]">
+                  Items in Shipment ({items.length || 1})
+                </h3>
+                <span className="text-xs font-bold text-slate-400">Order #{currentOrderNum}</span>
+              </div>
 
-              <div className="space-y-4 border-b border-slate-100 pb-4">
+              <div className="space-y-3.5">
                 {items.length === 0 ? (
-                  <div className="flex items-center justify-between text-xs gap-3">
-                    <div className="w-10 h-12 bg-sky-800 text-white rounded-lg p-1 font-bold text-[9px] flex items-center justify-center text-center shrink-0">
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-150 flex items-center gap-3 text-xs">
+                    <div className="w-12 h-14 bg-[#0B444C] text-white rounded-xl flex items-center justify-center font-bold text-[10px] shrink-0">
                       Book
                     </div>
-                    <div className="flex-1">
-                      <h4 className="font-bold text-slate-900">Verified Academic Book Package</h4>
-                      <p className="text-slate-500">Sold by Campus Reseller</p>
+                    <div>
+                      <h4 className="font-bold text-slate-900">Academic &amp; Resell Book Listing</h4>
+                      <p className="text-slate-500">Physical copy checked &amp; verified</p>
+                      <span className="font-black text-slate-900 text-sm block mt-1">₹{orderTotal}</span>
                     </div>
-                    <div className="font-black text-slate-900">₹{orderTotal}</div>
                   </div>
                 ) : (
                   items.map((it, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-xs gap-3">
-                      <div className="w-10 h-12 bg-[#0B444C] text-white rounded-lg p-1 font-bold text-[9px] flex items-center justify-center text-center shrink-0">
-                        {it.title?.slice(0, 6) || 'Book'}
-                      </div>
+                    <div key={idx} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-150 flex items-center gap-3 text-xs">
+                      {it.image_front_url ? (
+                        <img
+                          src={it.image_front_url}
+                          alt={it.title}
+                          className="w-12 h-16 object-cover rounded-xl shadow-2xs shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-16 bg-[#0B444C] text-white rounded-xl flex items-center justify-center font-bold text-[10px] shrink-0">
+                          Book
+                        </div>
+                      )}
                       <div className="flex-1 min-w-0">
-                        <h4 className="font-bold text-slate-900 truncate">{it.title}</h4>
-                        <p className="text-slate-500 text-[11px]">Qty {it.qty || 1} &middot; {it.seller || 'Verified Seller'}</p>
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider inline-block mt-0.5 ${
+                        <h4 className="font-bold text-slate-900 truncate text-xs">{it.title}</h4>
+                        <p className="text-slate-500 text-[11px] pt-0.5">
+                          Qty: <strong>{it.quantity || it.qty || 1}</strong> &middot; {it.seller || 'Verified Seller'}
+                        </p>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider inline-block mt-1 ${
                           (it.book_type || 'reseller').toLowerCase() === 'new'
-                            ? 'bg-blue-50 text-blue-700'
-                            : 'bg-amber-50 text-amber-700'
+                            ? 'bg-blue-100 text-blue-800'
+                            : 'bg-emerald-100 text-emerald-800'
                         }`}>
-                          {(it.book_type || 'reseller').toLowerCase() === 'new' ? 'new' : 'resell'}
+                          {(it.book_type || 'reseller').toLowerCase() === 'new' ? 'Brand New Edition' : 'Pre-Owned / Reseller'}
                         </span>
                       </div>
-                      <div className="font-black text-slate-900 shrink-0">
-                        ₹{(it.price || 0) * (it.qty || 1)}
+                      <div className="font-black text-slate-900 text-sm shrink-0">
+                        ₹{(it.price || 0) * (it.quantity || it.qty || 1)}
                       </div>
                     </div>
                   ))
                 )}
               </div>
 
-              <div className="flex items-center justify-between text-xs font-bold pt-2">
-                <div>
-                  <span className="text-slate-500 block">Total Amount</span>
-                  <span className="text-[10px] text-slate-400 font-normal">via {payMethod}</span>
+              {/* Price Breakdown */}
+              <div className="pt-4 border-t border-slate-100 space-y-2 text-xs">
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Subtotal</span>
+                  <span className="font-bold text-slate-900">₹{orderTotal}</span>
                 </div>
-                <span className="text-xl font-black text-[#0B393E]">₹{orderTotal}</span>
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Delivery Charges</span>
+                  <span className="font-bold text-emerald-700">Calculated by Distance</span>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-sm font-black">
+                  <div className="flex flex-col">
+                    <span className="text-slate-900">
+                      {isCod ? (rawStatus === 'DELIVERED' ? 'Total Paid (COD Collected)' : 'Total Payable on Delivery') : 'Total Paid'}
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-normal">
+                      via {isCod ? 'Cash on Delivery' : 'Razorpay Online'} &middot;{' '}
+                      <strong className={rawStatus === 'DELIVERED' || !isCod ? 'text-emerald-700' : 'text-amber-700'}>
+                        {rawStatus === 'DELIVERED' || !isCod ? 'COMPLETED' : 'PENDING'}
+                      </strong>
+                    </span>
+                  </div>
+                  <span className="text-xl text-[#0B393E]">₹{orderTotal}</span>
+                </div>
               </div>
             </div>
 
-            {/* Rate Experience Card */}
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-3 text-center">
-              <h4 className="font-extrabold text-sm text-slate-900">Rate your delivery experience</h4>
-              <div className="flex justify-center gap-2 pt-1">
-                {[1, 2, 3, 4, 5].map((star) => (
+            {/* Rate Books & Delivery Experience */}
+            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4 text-center">
+              <div className="space-y-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full inline-block">
+                  Verified Order Feedback
+                </span>
+                <h4 className="font-extrabold text-sm text-slate-900">Rate your books &amp; delivery experience</h4>
+                <p className="text-xs text-slate-500">Your star rating is saved directly to the book catalogue &amp; community reviews</p>
+              </div>
+
+              {/* Star Rating Buttons */}
+              <div className="flex flex-col items-center gap-2">
+                <div className="flex justify-center gap-2 pt-1" onMouseLeave={() => setHoverRating(0)}>
+                  {[1, 2, 3, 4, 5].map((star) => {
+                    const isFilled = star <= (hoverRating || selectedRating);
+                    return (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => handleRate(star)}
+                        onMouseEnter={() => setHoverRating(star)}
+                        className="p-1 cursor-pointer transition transform hover:scale-125 focus:outline-hidden"
+                        title={`${star} Star${star > 1 ? 's' : ''}`}
+                      >
+                        <Star
+                          className={`w-7 h-7 transition-colors ${
+                            isFilled
+                              ? 'fill-[#F39800] text-[#F39800] drop-shadow-xs'
+                              : 'text-slate-300 hover:text-[#F39800]'
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+                
+                {selectedRating > 0 && (
+                  <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <span className="text-[#F39800] font-black">{selectedRating} ★</span>
+                    <span>
+                      {selectedRating === 5 ? 'Excellent Book & Delivery!' :
+                       selectedRating === 4 ? 'Very Good Experience' :
+                       selectedRating === 3 ? 'Good Condition' :
+                       selectedRating === 2 ? 'Fair Experience' : 'Needs Improvement'}
+                    </span>
+                    {ratingSaved && (
+                      <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                        <Check className="w-3 h-3" /> Saved in DB
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Review Comment Box */}
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <input
+                  type="text"
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  placeholder="Add a review note (e.g., condition, fast delivery)..."
+                  className="w-full bg-slate-50 border border-slate-200 px-3 py-2 text-xs rounded-xl focus:outline-hidden focus:border-[#0B444C] text-slate-800 placeholder-slate-400"
+                />
+                {reviewComment.trim().length > 0 && (
                   <button
-                    key={star}
-                    onClick={() => handleRate(star)}
-                    className="p-1 cursor-pointer transition transform hover:scale-125"
+                    type="button"
+                    disabled={isSubmittingRating}
+                    onClick={() => handleRate(selectedRating || 5, reviewComment)}
+                    className="w-full py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5"
                   >
-                    <Star
-                      className={`w-6 h-6 ${star <= selectedRating ? 'fill-[#F39800] text-[#F39800]' : 'text-slate-300 hover:text-[#F39800]'}`}
-                    />
+                    {isSubmittingRating ? 'Saving...' : 'Update Review & Rating in DB'}
                   </button>
-                ))}
+                )}
               </div>
             </div>
 
-            {/* Share Card */}
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-2">
+            {/* Quick Actions */}
+            <div className="space-y-3">
               <button
                 onClick={handleCopyLink}
-                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2"
+                className="w-full py-3 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs rounded-2xl border border-slate-200 transition cursor-pointer flex items-center justify-center gap-2 shadow-2xs"
               >
-                {copiedLink ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                {copiedLink ? 'Copied Link!' : 'Copy Tracking Link'}
+                {copiedLink ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-slate-500" />}
+                {copiedLink ? 'Tracking Link Copied!' : 'Copy Live Tracking Link'}
+              </button>
+              <button
+                onClick={() => navigate('/books')}
+                className="w-full py-3 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-2xl shadow-xs transition cursor-pointer flex items-center justify-center gap-2"
+              >
+                Continue Shopping <ArrowLeft className="w-4 h-4 rotate-180" />
               </button>
             </div>
 

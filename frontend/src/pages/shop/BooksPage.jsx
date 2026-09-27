@@ -87,7 +87,8 @@ export default function BooksPage() {
   const {
     layoutMode,
     setLayoutMode,
-    clearAllFilters
+    clearAllFilters,
+    vite_back_url
   } = useApp();
 
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
@@ -121,8 +122,8 @@ export default function BooksPage() {
       try {
         setIsLoading(true);
         const [treeData, booksData] = await Promise.all([
-          cachedFetch('http://localhost:5000/api/categories/tree', {}, { ttl: 600, tag: 'categories' }),
-          cachedFetch('http://localhost:5000/api/books', {}, { ttl: 30, tag: 'books', force: true })
+          cachedFetch(`${vite_back_url}/api/categories/tree`, {}, { ttl: 600, tag: 'categories' }),
+          cachedFetch(`${vite_back_url}/api/books`, {}, { ttl: 30, tag: 'books', force: true })
         ]);
 
         if (treeData?.data) {
@@ -202,7 +203,7 @@ export default function BooksPage() {
 
     async function syncBackendAiSearch() {
       try {
-        const res = await fetch(`http://localhost:5000/api/books/ai-search?q=${encodeURIComponent(searchQuery)}`);
+        const res = await fetch(`${vite_back_url}/api/books/ai-search?q=${encodeURIComponent(searchQuery)}`);
         if (!res.ok) return;
         const result = await res.json();
         if (result?.data && Array.isArray(result.data) && isMounted) {

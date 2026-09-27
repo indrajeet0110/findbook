@@ -82,26 +82,34 @@ export default function TomTomMap({
         }
 
         // Add markers
-        markers.forEach(m => {
+        markers.forEach((m, idx) => {
           if (m.lng && m.lat) {
-            const markerEl = document.createElement('div');
-            markerEl.className = 'tt-custom-marker flex items-center justify-center';
-            markerEl.style.width = '32px';
-            markerEl.style.height = '32px';
-            markerEl.style.borderRadius = '50%';
-            markerEl.style.backgroundColor = m.color || '#0B444C';
-            markerEl.style.color = '#ffffff';
-            markerEl.style.boxShadow = '0 4px 10px rgba(0,0,0,0.3)';
-            markerEl.style.border = '2px solid #ffffff';
-            markerEl.style.cursor = 'pointer';
-            markerEl.innerHTML = `<span style="font-size:14px;font-weight:900;">📍</span>`;
+            const isHub = (m.label || '').includes('Hub') || (m.popup || '').includes('Central Hub');
+            const isPickup = (m.label || '').includes('Pickup') || (m.label || '').includes('Pick') || (m.popup || '').includes('PICKUP');
+            const pinColor = m.color || (isHub ? '#0B444C' : isPickup ? '#F39800' : '#2563EB');
+            const pinIcon = isHub ? '🏢' : isPickup ? '📦' : '📍';
 
-            const marker = new window.tt.Marker({ element: markerEl })
+            const markerEl = document.createElement('div');
+            markerEl.className = 'tt-custom-marker flex flex-col items-center justify-center cursor-pointer transform -translate-y-1/2 hover:scale-110 transition-transform';
+            markerEl.style.cursor = 'pointer';
+            markerEl.innerHTML = `
+              <div style="background:${pinColor};color:#fff;font-weight:900;font-size:13px;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2.5px solid #ffffff;box-shadow:0 6px 14px rgba(0,0,0,0.35);">
+                ${pinIcon}
+              </div>
+              <div style="width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid ${pinColor};margin-top:-1px;"></div>
+            `;
+
+            const marker = new window.tt.Marker({ element: markerEl, anchor: 'bottom' })
               .setLngLat([m.lng, m.lat]);
 
             if (m.popup || m.label) {
-              const popup = new window.tt.Popup({ offset: 30 })
-                .setHTML(`<div style="padding:4px 8px;font-family:sans-serif;font-size:12px;font-weight:bold;color:#0B393E;">${m.popup || m.label}</div>`);
+              const popupContent = m.popup || `<div style="font-weight:bold;color:#0B393E;">${m.label}</div>`;
+              const popup = new window.tt.Popup({ offset: 35, closeButton: false })
+                .setHTML(`
+                  <div style="padding:8px 12px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;color:#1e293b;line-height:1.4;max-width:240px;border-radius:10px;">
+                    ${popupContent}
+                  </div>
+                `);
               marker.setPopup(popup);
             }
 

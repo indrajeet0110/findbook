@@ -1,24 +1,38 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import { useApp, getCookie } from '../../context/AppContext';
+import { vite_back_url } from '../../config/appConfig';
 import {
   User, Package, MapPin, BookOpen, LogOut, LogIn,
   ChevronRight, Edit3, Clock, CheckCircle2, Truck, Plus,
-  X, Trash2, Check, Shield, Save, ExternalLink
+  X, Trash2, Check, Shield, Save, ExternalLink, Search,
+  ArrowRight, Navigation, AlertCircle, Info
 } from 'lucide-react';
 import { ProfilePageSkeleton } from '../../components/skeletons';
 
 export default function ProfilePage() {
-  const { user, logout, showToast, accessToken, updateUser } = useApp();
+  const { user, logout, showToast, accessToken, updateUser, refreshSession, authFetch } = useApp();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState('profile');
+  const [trackOrderIdInput, setTrackOrderIdInput] = useState('');
+  const [showManualFieldsPopup, setShowManualFieldsPopup] = useState(false);
 
   const [myOrders, setMyOrders] = useState([]);
   const [mySellingBooks, setMySellingBooks] = useState([]);
+  const [mySellerOrders, setMySellerOrders] = useState([]);
   const [myAddresses, setMyAddresses] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Sync tab with URL search params (e.g. /profile?tab=tracking)
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam && ['profile', 'orders', 'tracking', 'selling', 'address'].includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams]);
 
   // Edit Profile Modal State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -35,10 +49,11 @@ export default function ProfilePage() {
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [isSavingAddress, setIsSavingAddress] = useState(false);
   const [isDetectingGps, setIsDetectingGps] = useState(false);
+  const [isLocationGpsEnabled, setIsLocationGpsEnabled] = useState(false);
   const [addressFormData, setAddressFormData] = useState({
     area: '',
-    city: '',
-    state: '',
+    city: 'Ahmedabad',
+    state: 'Gujarat',
     pincode: '',
     address: '',
     address_line: '',
@@ -64,27 +79,38 @@ export default function ProfilePage() {
 
   // Load live user data from MongoDB
   const loadProfileData = async () => {
-    if (!user?._id && !accessToken) return;
-
-    const tokenToUse = accessToken || getCookie('accessToken') || getCookie('token');
-    const headers = tokenToUse ? { Authorization: `Bearer ${tokenToUse}` } : {};
+    if (!user?._id && !user?.id) return;
 
     setIsLoading(true);
     try {
-      const [ordersRes, booksRes, addrRes] = await Promise.allSettled([
-        fetch('http://localhost:5000/api/orders/my-orders', { headers }).then(r => r.ok ? r.json() : null),
-        fetch(`http://localhost:5000/api/books?seller_id=${user?._id || ''}`).then(r => r.ok ? r.json() : null),
-        fetch('http://localhost:5000/api/addresses', { headers }).then(r => r.ok ? r.json() : null)
+      const [ordersRes, sellerOrdersRes, booksRes, addrRes] = await Promise.allSettled([
+        authFetch(`${vite_back_url}/api/orders/my-orders`).then(r => r.ok ? r.json() : null),
+        authFetch(`${vite_back_url}/api/orders/seller-orders`).then(r => r.ok ? r.json() : null),
+        authFetch(`${vite_back_url}/api/books?seller_id=${user?._id || user?.id || ''}&exclude_platform_new=true&book_type=reseller`).then(r => r.ok ? r.json() : null),
+        authFetch(`${vite_back_url}/api/addresses`).then(r => r.ok ? r.json() : null)
       ]);
 
       if (ordersRes.status === 'fulfilled' && ordersRes.value?.data) {
         setMyOrders(ordersRes.value.data);
       }
-      if (booksRes.status === 'fulfilled' && booksRes.value?.data) {
-        setMySellingBooks(booksRes.value.data);
+      if (sellerOrdersRes.status === 'fulfilled' && sellerOrdersRes.value?.data) {
+        setMySellerOrders(sellerOrdersRes.value.data);
       }
-      if (addrRes.status === 'fulfilled' && addrRes.value?.data) {
-        setMyAddresses(addrRes.value.data);
+      if (booksRes.status === 'fulfilled' && booksRes.value?.data) {
+        const rawList = Array.isArray(booksRes.value.data) ? booksRes.value.data : [];
+        const currentUserId = String(user?._id || user?.id || '');
+        // Strictly show only books listed by this specific user and not platform-dependent 'new' books
+        const userOnlyBooks = rawList.filter(b => {
+          const sellerId = String(b.seller_id?._id || b.seller_id || '');
+          const isUserBook = sellerId === currentUserId;
+          const isNotPlatformNew = (b.book_type || '').toLowerCase() !== 'new';
+          return isUserBook && isNotPlatformNew;
+        });
+        setMySellingBooks(userOnlyBooks);
+      }
+      if (addrRes.status === 'fulfilled' && addrRes.value) {
+        const fetched = addrRes.value?.address || (Array.isArray(addrRes.value?.data) ? addrRes.value.data[0] : addrRes.value?.data) || null;
+        setMyAddresses(fetched ? [fetched] : []);
       }
     } catch (err) {
       console.warn('Profile data fetching error:', err);
@@ -131,13 +157,9 @@ export default function ProfilePage() {
 
     try {
       setIsSavingProfile(true);
-      const token = accessToken || getCookie('accessToken') || getCookie('token');
-      const res = await fetch('http://localhost:5000/api/auth/profile', {
+      const res = await authFetch(`${vite_back_url}/api/auth/profile`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           firstName: profileFormData.firstName.trim(),
           lastName: profileFormData.lastName.trim(),
@@ -164,7 +186,11 @@ export default function ProfilePage() {
   };
 
   // Live GPS Reverse Geocoding via TomTom API
-  const handleDetectGps = () => {
+  const handleDetectGps = (forceRun = false) => {
+    if (!isLocationGpsEnabled && !forceRun) {
+      showToast('⚠️ Please enable the Location GPS toggle first to allow live location detection!', 'orange');
+      return;
+    }
     if (!navigator.geolocation) {
       showToast('Geolocation is not supported by your browser', 'orange');
       return;
@@ -174,20 +200,113 @@ export default function ProfilePage() {
       async (pos) => {
         const { latitude, longitude } = pos.coords;
         try {
-          const geoRes = await fetch('http://localhost:5000/api/hub/geocode/reverse', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ latitude, longitude })
-          });
-          const geoData = await geoRes.json();
+          let resolved = {
+            area: '',
+            city: 'Ahmedabad',
+            state: 'Gujarat',
+            pincode: '',
+            formatted_address: ''
+          };
 
-          if (geoData.success && geoData.data) {
-            const resolved = geoData.data;
+          // 1. Direct TomTom Reverse Geocode (1000m radius for strict street-level accuracy)
+          try {
+            const ttRes = await fetch(`https://api.tomtom.com/search/2/reverseGeocode/${latitude},${longitude}.json?key=7BC6eRDKdCAbrEeRDNQ9bAoBD69ONKjC&radius=1000`);
+            if (ttRes.ok) {
+              const ttData = await ttRes.json();
+              if (ttData?.addresses?.length > 0) {
+                const addr = ttData.addresses[0].address;
+                const freeform = addr.freeformAddress || '';
+                const parts = freeform.split(',').map(s => s.trim());
+                
+                // Specific area / locality detection
+                let detectedArea = addr.municipalitySubdivision || addr.neighbourhood || addr.subdivision || '';
+                let detectedPin = addr.postalCode || '';
+
+                if (!detectedPin && freeform) {
+                  const pinMatch = freeform.match(/\b([1-9][0-9]{5})\b/);
+                  if (pinMatch) detectedPin = pinMatch[1];
+                }
+
+                if (!detectedArea && parts.length > 0) {
+                  for (const p of parts) {
+                    const clean = p.replace(/\b[1-9][0-9]{5}\b/g, '').replace(/India/gi, '').trim();
+                    if (clean && clean.toLowerCase() !== 'ahmedabad' && clean.toLowerCase() !== 'gujarat') {
+                      detectedArea = clean;
+                      break;
+                    }
+                  }
+                }
+
+                if (!detectedArea && addr.streetName && !addr.streetName.toLowerCase().includes('highway')) {
+                  detectedArea = addr.streetName;
+                }
+
+                resolved = {
+                  area: detectedArea || '',
+                  city: 'Ahmedabad',
+                  state: 'Gujarat',
+                  pincode: detectedPin || '',
+                  formatted_address: freeform
+                };
+              }
+            }
+          } catch (ttErr) {
+            console.warn('Direct TomTom error:', ttErr);
+          }
+
+          // 2. OpenStreetMap Nominatim Fallback if area or pincode missing
+          if (!resolved.area || !resolved.pincode) {
+            try {
+              const nomRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`);
+              if (nomRes.ok) {
+                const nomData = await nomRes.json();
+                if (nomData?.address) {
+                  const a = nomData.address;
+                  const nomArea = a.suburb || a.neighbourhood || a.residential || a.city_district || a.quarter || a.village || a.town || a.road || '';
+                  if (!resolved.area && nomArea) resolved.area = nomArea;
+                  if (!resolved.pincode) {
+                    if (a.postcode) resolved.pincode = a.postcode.replace(/\D/g, '').slice(0, 6);
+                    else if (nomData.display_name) {
+                      const m = nomData.display_name.match(/\b([1-9][0-9]{5})\b/);
+                      if (m) resolved.pincode = m[1];
+                    }
+                  }
+                  if (!resolved.formatted_address && nomData.display_name) {
+                    resolved.formatted_address = nomData.display_name;
+                  }
+                }
+              }
+            } catch (nomErr) {
+              console.warn('Direct Nominatim error:', nomErr);
+            }
+          }
+
+          // 3. Backend Geocode API Fallback
+          if (!resolved.area || !resolved.pincode) {
+            try {
+              const geoRes = await fetch(`${vite_back_url}/api/hub/geocode/reverse`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ latitude, longitude })
+              });
+              if (geoRes.ok) {
+                const geoData = await geoRes.json();
+                if (geoData.success && geoData.data) {
+                  if (!resolved.area && geoData.data.area) resolved.area = geoData.data.area;
+                  if (!resolved.pincode && geoData.data.pincode) resolved.pincode = geoData.data.pincode;
+                }
+              }
+            } catch (backendErr) {
+              console.warn('Backend geocode error:', backendErr);
+            }
+          }
+
+          if (resolved.area || resolved.pincode) {
             const areaName = resolved.area || '';
-            const cityName = resolved.city || '';
-            const stateName = resolved.state || '';
+            const cityName = 'Ahmedabad';
+            const stateName = 'Gujarat';
             const pin = resolved.pincode || '';
-            const gpsFormatted = `${areaName ? areaName + ', ' : ''}${cityName} - ${pin} (${longitude.toFixed(4)}, ${latitude.toFixed(4)})`;
+            const gpsFormatted = `${areaName ? areaName + ', ' : ''}${cityName}, ${stateName}${pin ? ' - ' + pin : ''} (${longitude.toFixed(4)}, ${latitude.toFixed(4)})`;
 
             setAddressFormData(prev => ({
               ...prev,
@@ -201,7 +320,11 @@ export default function ProfilePage() {
               address_line: prev.address_line || '',
               formatted_address: gpsFormatted
             }));
-            showToast('📍 Location details filled', 'teal');
+            showToast('📍 Live GPS location detected via TomTom!', 'teal');
+            // Show alert popup informing user that house no & landmark must be entered manually
+            setShowManualFieldsPopup(true);
+          } else {
+            showToast('Could not fetch location details. Please fill manually.', 'orange');
           }
         } catch (e) {
           showToast('Failed to reverse geocode live location', 'orange');
@@ -213,54 +336,29 @@ export default function ProfilePage() {
         setIsDetectingGps(false);
         showToast('Location permission denied or unavailable', 'orange');
       },
-      { timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
     );
   };
 
   // Address Handlers
-  const handleSaveAddress = async (e) => {
-    e.preventDefault();
-    if (!addressFormData.address.trim() || !addressFormData.city.trim() || !addressFormData.state.trim() || !addressFormData.pincode.trim()) {
-      showToast('Please fill out all required address fields', 'orange');
-      return;
-    }
-
-    try {
-      setIsSavingAddress(true);
-      const token = accessToken || getCookie('accessToken') || getCookie('token');
-      const isFirst = myAddresses.length === 0;
-      const geoPart = (addressFormData.longitude !== null && addressFormData.latitude !== null && addressFormData.longitude !== undefined && addressFormData.latitude !== undefined)
-        ? ` (${Number(addressFormData.longitude).toFixed(4)}, ${Number(addressFormData.latitude).toFixed(4)})`
-        : '';
-      const formatted = addressFormData.formatted_address || `${addressFormData.area ? addressFormData.area.trim() + ', ' : ''}${addressFormData.city.trim()} - ${addressFormData.pincode.trim()}${geoPart}`;
-
-      const res = await fetch('http://localhost:5000/api/addresses', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({
-          area: addressFormData.area ? addressFormData.area.trim() : '',
-          city: addressFormData.city.trim(),
-          state: addressFormData.state.trim(),
-          pincode: addressFormData.pincode.trim(),
-          address: addressFormData.address.trim(),
-          address_line: addressFormData.address_line ? addressFormData.address_line.trim() : addressFormData.address.trim(),
-          formatted_address: formatted,
-          latitude: addressFormData.latitude ? Number(addressFormData.latitude) : undefined,
-          longitude: addressFormData.longitude ? Number(addressFormData.longitude) : undefined,
-          is_primary: isFirst,
-          is_default: isFirst,
-          tag: isFirst ? 'primary' : ''
-        })
+  const handleOpenAddressModal = (existing = null) => {
+    const addr = existing || (myAddresses.length > 0 ? myAddresses[0] : null);
+    if (addr) {
+      setAddressFormData({
+        _id: addr._id || addr.id,
+        area: addr.area || '',
+        city: addr.city || '',
+        state: addr.state || '',
+        pincode: addr.pincode || '',
+        address: addr.address || addr.address_line || '',
+        address_line: addr.address_line && addr.address_line !== addr.address ? addr.address_line : '',
+        formatted_address: addr.formatted_address || '',
+        latitude: addr.latitude || null,
+        longitude: addr.longitude || null,
+        is_primary: true,
+        is_default: true
       });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Failed to add address');
-
-      showToast(isFirst ? '🌟 Primary address saved successfully!' : 'New address saved successfully!', 'teal');
-      setIsAddressModalOpen(false);
+    } else {
       setAddressFormData({
         area: '',
         city: '',
@@ -271,12 +369,69 @@ export default function ProfilePage() {
         formatted_address: '',
         latitude: null,
         longitude: null,
-        is_primary: false,
-        is_default: false
+        is_primary: true,
+        is_default: true
       });
-      loadProfileData();
+    }
+    setIsAddressModalOpen(true);
+  };
+
+  const handleSaveAddress = async (e) => {
+    e.preventDefault();
+    if (!addressFormData.address.trim() || !addressFormData.city.trim() || !addressFormData.state.trim() || !addressFormData.pincode.trim()) {
+      showToast('Please fill out all required address fields', 'orange');
+      return;
+    }
+
+    try {
+      setIsSavingAddress(true);
+      const token = accessToken || getCookie('accessToken') || getCookie('token');
+      const rToken = getCookie('refreshToken');
+      const geoPart = (addressFormData.longitude !== null && addressFormData.latitude !== null && addressFormData.longitude !== undefined && addressFormData.latitude !== undefined)
+        ? ` (${Number(addressFormData.longitude).toFixed(4)}, ${Number(addressFormData.latitude).toFixed(4)})`
+        : '';
+      const formatted = addressFormData.formatted_address || `${addressFormData.area ? addressFormData.area.trim() + ', ' : ''}${addressFormData.city.trim()} - ${addressFormData.pincode.trim()}${geoPart}`;
+
+      const payload = {
+        area: addressFormData.area ? addressFormData.area.trim() : '',
+        city: addressFormData.city.trim(),
+        state: addressFormData.state.trim(),
+        pincode: addressFormData.pincode.trim(),
+        address: addressFormData.address.trim(),
+        address_line: addressFormData.address_line ? addressFormData.address_line.trim() : addressFormData.address.trim(),
+        formatted_address: formatted,
+        latitude: addressFormData.latitude ? Number(addressFormData.latitude) : undefined,
+        longitude: addressFormData.longitude ? Number(addressFormData.longitude) : undefined,
+        is_primary: true,
+        is_default: true,
+        tag: 'primary'
+      };
+
+      let res = await authFetch(`${vite_back_url}/api/addresses`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to save address');
+
+      const savedAddr = data.data || data.address;
+      if (savedAddr) {
+        setMyAddresses([savedAddr]);
+      }
+
+      showToast('Delivery address saved successfully! 🌟', 'teal');
+      setIsAddressModalOpen(false);
+      
+      // Refresh background profile data safely without triggering catch block
+      try {
+        loadProfileData();
+      } catch (bgErr) {
+        console.warn('Background reload notice:', bgErr);
+      }
     } catch (err) {
-      showToast(err.message || 'Failed to add address', 'orange');
+      showToast(err.message || 'Failed to save address', 'orange'); 
     } finally {
       setIsSavingAddress(false);
     }
@@ -284,10 +439,8 @@ export default function ProfilePage() {
 
   const handleSetPrimaryAddress = async (id) => {
     try {
-      const token = accessToken || getCookie('accessToken') || getCookie('token');
-      const res = await fetch(`http://localhost:5000/api/addresses/${id}/primary`, {
-        method: 'PUT',
-        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+      const res = await authFetch(`${vite_back_url}/api/addresses/${id}/primary`, {
+        method: 'PUT'
       });
       if (!res.ok) throw new Error('Failed to update primary address');
       showToast('Set as Primary address! 🌟', 'teal');
@@ -299,10 +452,8 @@ export default function ProfilePage() {
 
   const handleDeleteAddress = async (id) => {
     try {
-      const token = accessToken || getCookie('accessToken') || getCookie('token');
-      const res = await fetch(`http://localhost:5000/api/addresses/${id}`, {
-        method: 'DELETE',
-        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+      const res = await authFetch(`${vite_back_url}/api/addresses/${id}`, {
+        method: 'DELETE'
       });
       if (!res.ok) throw new Error('Failed to delete address');
       showToast('Address removed', 'orange');
@@ -315,10 +466,8 @@ export default function ProfilePage() {
   const handleDeleteBook = async (bookId, title) => {
     if (!window.confirm(`Are you sure you want to remove "${title}" from your listings?`)) return;
     try {
-      const token = accessToken || getCookie('accessToken') || getCookie('token');
-      const res = await fetch(`http://localhost:5000/api/books/${bookId}`, {
-        method: 'DELETE',
-        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+      const res = await authFetch(`${vite_back_url}/api/books/${bookId}`, {
+        method: 'DELETE'
       });
       if (!res.ok) throw new Error('Failed to remove listing');
       showToast(`Book listing <strong>"${title}"</strong> removed`, 'orange');
@@ -399,6 +548,15 @@ export default function ProfilePage() {
               <ChevronRight className="w-4 h-4 text-slate-400" />
             </button>
             <button
+              onClick={() => setActiveTab('tracking')}
+              className={`w-full flex items-center justify-between p-4 text-sm font-bold border-b border-slate-100 transition cursor-pointer ${activeTab === 'tracking' ? 'bg-[#0B444C]/5 text-[#0B444C] border-l-4 border-l-[#0B444C]' : 'text-slate-600 hover:bg-slate-50 border-l-4 border-l-transparent'}`}
+            >
+              <div className="flex items-center gap-3">
+                <Truck className="w-4 h-4" /> Track Order
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400" />
+            </button>
+            <button
               onClick={() => setActiveTab('selling')}
               className={`w-full flex items-center justify-between p-4 text-sm font-bold border-b border-slate-100 transition cursor-pointer ${activeTab === 'selling' ? 'bg-[#0B444C]/5 text-[#0B444C] border-l-4 border-l-[#0B444C]' : 'text-slate-600 hover:bg-slate-50 border-l-4 border-l-transparent'}`}
             >
@@ -412,7 +570,7 @@ export default function ProfilePage() {
               className={`w-full flex items-center justify-between p-4 text-sm font-bold border-b border-slate-100 transition cursor-pointer ${activeTab === 'address' ? 'bg-[#0B444C]/5 text-[#0B444C] border-l-4 border-l-[#0B444C]' : 'text-slate-600 hover:bg-slate-50 border-l-4 border-l-transparent'}`}
             >
               <div className="flex items-center gap-3">
-                <MapPin className="w-4 h-4" /> Saved Addresses {myAddresses.length > 0 && `(${myAddresses.length})`}
+                <MapPin className="w-4 h-4" /> Saved Address
               </div>
               <ChevronRight className="w-4 h-4 text-slate-400" />
             </button>
@@ -512,107 +670,456 @@ export default function ProfilePage() {
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {myOrders.map((order) => (
+                  {myOrders.map((order) => {
+                    const isCod = order.payment_method === 'COD';
+                    const isDelivered = order.order_status === 'DELIVERED';
+                    const effectivePaymentStatus = isCod ? (isDelivered ? 'PAID' : 'PENDING') : 'PAID';
+
+                    return (
                     <div key={order._id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3 hover:border-[#0B444C]/40 transition">
                       <div className="flex items-center justify-between border-b border-slate-200/60 pb-2">
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-xs text-[#0B444C]">#{order.order_number}</span>
-                          <span className="bg-sky-100 text-sky-800 text-[10px] font-bold px-2 py-0.5 rounded">
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                            isDelivered ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'
+                          }`}>
                             {order.order_status}
                           </span>
                         </div>
-                        <span className="text-xs font-bold text-slate-900">₹{order.total_amount}</span>
+                        <span className="text-xs font-black text-slate-900">₹{order.total_amount}</span>
                       </div>
 
-                      <div className="text-xs text-slate-600 flex items-center justify-between">
-                        <span>Payment: <strong>{order.payment_method}</strong> ({order.payment_status})</span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span>
+                            Payment: <strong>{order.payment_method || 'ONLINE'}</strong> &middot;{' '}
+                            <span className={`font-bold ${effectivePaymentStatus === 'PAID' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                              {effectivePaymentStatus === 'PAID' ? '✅ COMPLETED' : '⏳ PENDING (COD)'}
+                            </span>
+                          </span>
+                          <span className={`text-[10px] font-mono font-black px-1.5 py-0.2 rounded border ${
+                            isDelivered ? 'bg-slate-100 text-slate-500 border-slate-200' : 'bg-amber-100 text-amber-900 border-amber-300'
+                          }`}>
+                            Delivery OTP: {isDelivered ? '- - - -' : (order.delivery_otp || '')}
+                          </span>
+                        </div>
+
                         <button
                           onClick={() => navigate(`/order/${order.order_number}/tracking`)}
-                          className="text-[#0B444C] hover:underline font-bold text-xs cursor-pointer flex items-center gap-1"
+                          className="text-[#0B444C] hover:underline font-bold text-xs cursor-pointer flex items-center gap-1 shrink-0"
                         >
                           <Truck className="w-3.5 h-3.5" /> Track Shipment &rarr;
                         </button>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               )}
             </div>
           )}
 
-          {/* Tab 3: Books Selling */}
-          {activeTab === 'selling' && (
+          {/* Tab: Track Order */}
+          {activeTab === 'tracking' && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                <h2 className="font-extrabold text-[#0B393E] text-xl">Books I'm Selling ({mySellingBooks.length})</h2>
+                <div>
+                  <h2 className="font-extrabold text-[#0B393E] text-xl flex items-center gap-2">
+                    <Truck className="w-5 h-5 text-[#0B444C]" /> Track Order Status
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Real-time milestone progress, shipment statuses, and delivery updates for all your orders.
+                  </p>
+                </div>
+              </div>
+
+              {/* Instant Order Search Bar */}
+              <div className="bg-gradient-to-r from-[#0B444C]/10 via-[#105963]/5 to-transparent p-5 rounded-2xl border border-[#0B444C]/15 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Search className="w-4 h-4 text-[#0B444C]" />
+                  <h3 className="text-xs font-black uppercase tracking-wider text-[#0B393E]">Instant Order Tracking</h3>
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!trackOrderIdInput.trim()) {
+                      showToast('Please enter an Order ID or Number to track', 'orange');
+                      return;
+                    }
+                    navigate(`/order/${encodeURIComponent(trackOrderIdInput.trim())}/tracking`);
+                  }}
+                  className="flex flex-col sm:flex-row items-center gap-3"
+                >
+                  <div className="relative flex-1 w-full">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="text"
+                      value={trackOrderIdInput}
+                      onChange={(e) => setTrackOrderIdInput(e.target.value)}
+                      placeholder="Enter Order ID or tracking code (e.g. ORD-FB-123456)"
+                      className="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-900 focus:outline-hidden focus:border-[#0B444C] shadow-2xs font-mono"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full sm:w-auto px-5 py-2.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-xl shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    Track Package <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </form>
+              </div>
+
+              {/* Placed Orders List for 1-Click Live Tracking */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-extrabold text-sm text-slate-900">Your Placed Orders</h3>
+                  <span className="text-xs text-slate-400 font-bold">{myOrders.length} {myOrders.length === 1 ? 'Order' : 'Orders'}</span>
+                </div>
+
+                {myOrders.length === 0 ? (
+                  <div className="text-center py-12 space-y-3 bg-slate-50/70 rounded-2xl border border-slate-100">
+                    <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                      <Truck className="w-6 h-6" />
+                    </div>
+                    <h4 className="font-extrabold text-slate-800 text-sm">No Active Orders</h4>
+                    <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                      When you place an order, live status tracking, delivery partner details, and milestone updates will appear here.
+                    </p>
+                    <button
+                      onClick={() => navigate('/books')}
+                      className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer mt-2"
+                    >
+                      Browse Books Catalog
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {myOrders.map((order) => {
+                      const orderRef = order.order_number || order._id;
+                      const items = order.items || [];
+                      const statusUpper = (order.order_status || order.status || 'PROCESSING').toUpperCase();
+
+                      let statusBadge = (
+                        <span className="bg-amber-100 text-amber-800 text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider flex items-center gap-1">
+                          <Clock className="w-3 h-3" /> Processing
+                        </span>
+                      );
+                      if (statusUpper === 'SHIPPED') {
+                        statusBadge = (
+                          <span className="bg-sky-100 text-sky-800 text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider flex items-center gap-1">
+                            <Truck className="w-3 h-3" /> Shipped
+                          </span>
+                        );
+                      } else if (statusUpper === 'OUT_FOR_DELIVERY') {
+                        statusBadge = (
+                          <span className="bg-purple-100 text-purple-800 text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider flex items-center gap-1 animate-pulse">
+                            <Navigation className="w-3 h-3" /> Out for Delivery
+                          </span>
+                        );
+                      } else if (statusUpper === 'DELIVERED') {
+                        statusBadge = (
+                          <span className="bg-emerald-100 text-emerald-800 text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" /> Delivered
+                          </span>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={order._id}
+                          className="p-5 rounded-2xl border border-slate-200 bg-white hover:border-[#0B444C]/40 shadow-xs transition space-y-4"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono font-black text-sm text-[#0B444C]">
+                                  #{orderRef}
+                                </span>
+                                {statusBadge}
+                              </div>
+                              <p className="text-[11px] text-slate-400">
+                                Placed on {new Date(order.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                              </p>
+                            </div>
+                            <div className="text-left sm:text-right">
+                              <span className="text-[10px] text-slate-400 block font-bold uppercase tracking-wider">Total</span>
+                              <span className="text-base font-black text-slate-900">₹{order.total_amount || 0}</span>
+                            </div>
+                          </div>
+
+                          {/* Items Preview */}
+                          <div className="flex items-center gap-3 overflow-x-auto py-1">
+                            {items.slice(0, 4).map((it, idx) => (
+                              <div key={idx} className="flex items-center gap-2 bg-slate-50 border border-slate-150 rounded-xl p-1.5 pr-3 text-xs shrink-0 max-w-xs">
+                                {it.image_front_url && (
+                                  <img
+                                    src={it.image_front_url}
+                                    alt={it.title}
+                                    className="w-9 h-11 object-cover rounded-lg shadow-2xs shrink-0"
+                                  />
+                                )}
+                                <div className="overflow-hidden">
+                                  <div className="font-bold text-slate-800 truncate text-[11px]">{it.title}</div>
+                                  <div className="text-[10px] text-slate-500">Qty: {it.quantity || 1} &middot; ₹{it.price || 0}</div>
+                                </div>
+                              </div>
+                            ))}
+                            {items.length > 4 && (
+                              <span className="text-[11px] text-slate-400 font-bold shrink-0">
+                                +{items.length - 4} more
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Address & Tracking Action */}
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                            <div className="flex items-start gap-2 text-xs text-slate-600">
+                              <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                              <span className="line-clamp-1">
+                                {order.shipping_address?.address || order.shipping_address?.formatted_address || [order.shipping_address?.area, order.shipping_address?.city].filter(Boolean).join(', ') || 'Delivery Address'}
+                              </span>
+                            </div>
+                            <button
+                              onClick={() => navigate(`/order/${orderRef}/tracking`)}
+                              className="px-4 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer shrink-0"
+                            >
+                              <Truck className="w-3.5 h-3.5" /> Track Order Status <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Tab 4: Books Selling */}
+          {activeTab === 'selling' && (
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-8">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div>
+                  <h2 className="font-extrabold text-[#0B393E] text-xl">My Selling Dashboard</h2>
+                  <p className="text-xs text-slate-500">
+                    Manage your active listings, sold books pickup OTPs, and payout earnings.
+                  </p>
+                </div>
                 <button onClick={() => navigate('/sell-books')} className="px-4 py-2 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-bold text-xs rounded-xl shadow-xs transition cursor-pointer">
                   + Sell New Book
                 </button>
               </div>
 
-              {mySellingBooks.length === 0 ? (
-                <div className="text-center py-12 space-y-3">
-                  <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                    <BookOpen className="w-6 h-6" />
-                  </div>
-                  <h3 className="font-extrabold text-slate-800 text-base">No books listed</h3>
-                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                    Turn your used books and bestsellers into instant cash.
-                  </p>
-                  <button onClick={() => navigate('/sell-books')} className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer mt-2">
-                    List a Book Now
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {mySellingBooks.map((bk) => (
-                    <div key={bk._id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3 flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <h4 className="font-bold text-sm text-slate-900 line-clamp-1">{bk.title}</h4>
-                          <button
-                            onClick={() => handleDeleteBook(bk._id, bk.title)}
-                            className="text-slate-400 hover:text-rose-600 p-1 rounded transition"
-                            title="Delete Listing"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                        <p className="text-xs text-slate-500">{bk.author_or_publisher}</p>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
-                        <span className="font-black text-slate-900">₹{bk.expected_price}</span>
-                        <div className="flex items-center gap-2">
-                          <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded">
-                            {bk.status || 'Active'}
-                          </span>
-                          <button
-                            onClick={() => navigate(`/product/${bk._id}`)}
-                            className="text-xs text-[#0B444C] hover:underline font-bold flex items-center gap-1"
-                          >
-                            View <ExternalLink className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
+              {/* Section 1: Sold Books Awaiting Collection & Payouts */}
+              {mySellerOrders && mySellerOrders.length > 0 && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-extrabold text-sm text-[#0B393E] flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        Purchased Books &amp; Pickup Collection ({mySellerOrders.length})
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        Deletion is locked because these books have been purchased by customers.
+                      </p>
                     </div>
-                  ))}
+                    <span className="text-[11px] font-bold text-slate-400">Locked for Fulfillment</span>
+                  </div>
+
+                  <div className="space-y-3">
+                    {mySellerOrders.map((so) => {
+                      const isPickedUp = ['PICKED_UP', 'DISPATCHED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(so.order_status);
+                      const isPayoutDone = so.seller_payout_status === 'COMPLETED' || isPickedUp;
+
+                      return (
+                        <div
+                          key={so._id}
+                          className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3 shadow-2xs"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-200/60 pb-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-bold text-xs text-[#0B444C]">
+                                #{so.order_number}
+                              </span>
+                              <span className={`text-[10px] font-black px-2 py-0.5 rounded ${
+                                isPickedUp ? 'bg-emerald-200 text-emerald-900' : 'bg-amber-100 text-amber-900'
+                              }`}>
+                                {isPickedUp ? `✅ ${so.order_status}` : '⏳ AWAITING PICKUP'}
+                              </span>
+                            </div>
+
+                            <div className="text-left sm:text-right">
+                              <span className="text-[10px] text-slate-500 font-bold block uppercase">
+                                {so.collection_issue?.penalty_charged_to_seller > 0 ? 'Penalty Fee' : 'Seller Payout (85%)'}
+                              </span>
+                              <span className={`text-sm font-black ${
+                                so.collection_issue?.penalty_charged_to_seller > 0 ? 'text-rose-700' : 'text-emerald-800'
+                              }`}>
+                                {so.collection_issue?.penalty_charged_to_seller > 0 
+                                  ? `-₹${so.collection_issue.penalty_charged_to_seller}` 
+                                  : `₹${Math.round(so.seller_payout_amount || 0)}`}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Purchase & ETA Notice */}
+                          <div className="p-2.5 bg-teal-50/80 border border-teal-200 rounded-xl text-xs text-teal-950 flex items-start gap-2">
+                            <span className="text-base shrink-0">🚚</span>
+                            <div className="space-y-0.5">
+                              <span className="font-extrabold text-teal-900 block">
+                                Book Purchased by Customer &bull; Pickup within 1&ndash;2 Days
+                              </span>
+                              <p className="text-[11px] text-teal-800 leading-snug">
+                                Your book has been purchased by a customer and will be picked up by our delivery partner shortly. Please keep your physical book ready for collection.
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Items List */}
+                          <div className="space-y-1">
+                            {(so.items || []).map((it, idx) => (
+                              <div key={idx} className="flex items-center justify-between text-xs text-slate-800 font-semibold">
+                                <span>📖 {it.title}</span>
+                                <span className="text-slate-500 font-mono text-[11px]">₹{it.price} (Qty: {it.quantity || 1})</span>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Collection Issue Penalty Warning */}
+                          {so.collection_issue?.penalty_charged_to_seller > 0 && (
+                            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-0.5">
+                              <div className="font-bold flex items-center gap-1">
+                                ⚠️ 15% Policy Penalty Debited: ₹{so.collection_issue.penalty_charged_to_seller}
+                              </div>
+                              <p className="text-[11px] text-rose-700">
+                                {so.collection_issue.issue_reason || 'Book was sold outside after customer order was placed on FINDBOOKS.'}
+                              </p>
+                            </div>
+                          )}
+
+                          {/* Pickup OTP Banner & Payout Notification */}
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-emerald-200/60">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs text-slate-700 font-bold">Reseller Pickup OTP:</span>
+                              <span className={`font-mono font-black text-sm px-2.5 py-0.5 rounded-md tracking-wider shadow-xs ${
+                                isPayoutDone || so.order_status === 'CANCELLED' ? 'bg-slate-200 text-slate-600 border border-slate-300' : 'bg-emerald-900 text-white'
+                              }`}>
+                                {isPayoutDone || so.order_status === 'CANCELLED' ? '- - - -' : (so.pickup_otp || '4821')}
+                              </span>
+                            </div>
+
+                            <div className="text-xs">
+                              {so.order_status === 'CANCELLED' ? (
+                                <span className="text-rose-700 font-bold flex items-center gap-1">
+                                  ❌ Order Cancelled &middot; 15% Penalty Charged
+                                </span>
+                              ) : isPayoutDone ? (
+                                <span className="text-emerald-700 font-bold flex items-center gap-1">
+                                  ✅ Payout (85%) debited from platform &amp; credited to seller
+                                </span>
+                              ) : (
+                                <span className="text-amber-800 font-medium text-[11px]">
+                                  ⚠️ Share this 4-digit OTP with driver upon collection to receive 85% payout
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
+
+              {/* Section 2: Active Listed Books (Unsold - Delete allowed) */}
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <div>
+                    <h3 className="font-extrabold text-sm text-slate-900">
+                      Active Listings ({mySellingBooks.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      You are able to delete any listed book as long as no customer has purchased it.
+                    </p>
+                  </div>
+                  <span className="text-xs text-emerald-700 font-bold bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 w-fit">
+                    Unsold &bull; Editable / Deletable
+                  </span>
+                </div>
+
+                {mySellingBooks.length === 0 ? (
+                  <div className="text-center py-10 space-y-3 bg-slate-50/60 rounded-xl border border-slate-100">
+                    <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                      <BookOpen className="w-6 h-6" />
+                    </div>
+                    <h4 className="font-bold text-slate-800 text-sm">No Active Listings</h4>
+                    <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                      Turn your used books and bestsellers into instant cash by creating a listing.
+                    </p>
+                    <button onClick={() => navigate('/sell-books')} className="px-4 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer mt-1">
+                      List a Book Now
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {mySellingBooks.map((bk) => (
+                      <div key={bk._id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3 flex flex-col justify-between hover:border-slate-300 transition">
+                        <div className="space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="font-bold text-sm text-slate-900 line-clamp-1">{bk.title}</h4>
+                            <button
+                              onClick={() => handleDeleteBook(bk._id, bk.title)}
+                              className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-1.5 rounded-lg transition cursor-pointer"
+                              title="Delete Listing (Allowed before purchase)"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                          <p className="text-xs text-slate-500">{bk.author_or_publisher}</p>
+                          <div className="text-[10px] text-slate-400 italic">
+                            Unsold &bull; Click trash icon to remove listing
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
+                          <div>
+                            <span className="text-[10px] text-slate-400 block font-bold uppercase">Listing Price</span>
+                            <span className="font-black text-slate-900 text-base">₹{bk.expected_price}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded">
+                              {bk.status || 'Active'}
+                            </span>
+                            <button
+                              onClick={() => navigate(`/product/${bk._id}`)}
+                              className="text-xs text-[#0B444C] hover:underline font-bold flex items-center gap-1"
+                            >
+                              View <ExternalLink className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
-          {/* Tab 4: Addresses */}
+          {/* Tab 4: Address (Single Address per user) */}
           {activeTab === 'address' && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                <h2 className="font-extrabold text-[#0B393E] text-xl">Saved Addresses ({myAddresses.length})</h2>
-                {user && (
+                <div>
+                  <h2 className="font-extrabold text-[#0B393E] text-xl">Saved Delivery Address</h2>
+                  <p className="text-xs text-slate-500">Your registered address for swift doorstep delivery</p>
+                </div>
+                {user && myAddresses.length === 0 && (
                   <button
-                    onClick={() => setIsAddressModalOpen(true)}
+                    onClick={() => handleOpenAddressModal()}
                     className="px-3.5 py-1.5 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Add New Address
+                    <Plus className="w-3.5 h-3.5" /> Add Delivery Address
                   </button>
                 )}
               </div>
@@ -622,61 +1129,66 @@ export default function ProfilePage() {
                   <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
                     <MapPin className="w-6 h-6" />
                   </div>
-                  <h3 className="font-extrabold text-slate-800 text-base">No saved addresses</h3>
+                  <h3 className="font-extrabold text-slate-800 text-base">No saved address</h3>
                   <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                    Save your delivery addresses for seamless 1-click checkout.
+                    Save your address with 1-click GPS auto-detection for seamless 1-click checkout.
                   </p>
                   {user && (
                     <button
-                      onClick={() => setIsAddressModalOpen(true)}
+                      onClick={() => handleOpenAddressModal()}
                       className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer mt-2"
                     >
-                      + Add Address Now
+                      + Add Delivery Address
                     </button>
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {myAddresses.map((addr) => {
-                    const isPrimary = Boolean(addr.is_primary || addr.is_default || addr.tag === 'primary');
-                    return (
-                      <div key={addr._id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2 text-xs relative flex flex-col justify-between">
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between">
-                            {isPrimary ? (
-                              <span className="font-black text-white text-[10px] bg-[#0B444C] px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                                PRIMARY
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleSetPrimaryAddress(addr._id)}
-                                className="text-[11px] font-bold text-slate-500 hover:text-[#0B444C] hover:underline cursor-pointer"
-                              >
-                                Set as Primary
-                              </button>
-                            )}
-                            <button
-                              onClick={() => handleDeleteAddress(addr._id)}
-                              className="text-slate-400 hover:text-rose-600 transition p-1 cursor-pointer"
-                              title="Delete Address"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          <div className="font-bold text-slate-800 pt-1">{addr.address || addr.address_line}</div>
-                          <div className="text-slate-500 font-medium">{[addr.area, addr.city, addr.state].filter(Boolean).join(', ')} &ndash; <span className="font-bold text-slate-700">{addr.pincode}</span></div>
-                          {addr.formatted_address && (
-                            <div className="text-[10px] text-teal-800 bg-teal-50 px-2 py-1 rounded-md border border-teal-100 flex items-center gap-1 font-mono">
-                              <MapPin className="w-3 h-3 text-teal-600 shrink-0" />
-                              <span className="truncate">{addr.formatted_address}</span>
-                            </div>
-                          )}
+                (() => {
+                  const addr = myAddresses[0];
+                  return (
+                    <div className="p-5 rounded-2xl border-2 border-[#0B444C]/30 bg-[#0B444C]/5 space-y-3 relative">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="font-black text-white text-[10px] bg-[#0B444C] px-3 py-1 rounded-full uppercase tracking-wider">
+                            PRIMARY DELIVERY ADDRESS
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAddressModal(addr)}
+                            className="px-3 py-1.5 bg-white hover:bg-slate-100 text-[#0B444C] border border-slate-200 hover:border-[#0B444C] font-bold text-xs rounded-xl transition flex items-center gap-1 cursor-pointer shadow-2xs"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" /> Edit Address
+                          </button>
+                          <button
+                            onClick={() => handleDeleteAddress(addr._id)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 transition cursor-pointer rounded-lg hover:bg-rose-50"
+                            title="Delete Address"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
+
+                      <div className="text-xs space-y-1.5 pt-1">
+                        <div className="font-bold text-slate-900 text-sm">{addr.address || addr.address_line}</div>
+                        {addr.address_line && addr.address && addr.address_line !== addr.address && (
+                          <div className="text-slate-600">{addr.address_line}</div>
+                        )}
+                        <div className="text-slate-700 font-medium">
+                          {[addr.area, addr.city, addr.state].filter(Boolean).join(', ')} &ndash; <span className="font-extrabold text-slate-900">{addr.pincode}</span>
+                        </div>
+                        {addr.formatted_address && (
+                          <div className="text-[11px] text-teal-800 bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200/80 flex items-center gap-1.5 font-mono mt-2 w-fit">
+                            <MapPin className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                            <span>{addr.formatted_address}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()
               )}
             </div>
           )}
@@ -789,18 +1301,50 @@ export default function ProfilePage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-3 gap-2">
               <div className="flex items-center gap-2">
                 <MapPin className="w-5 h-5 text-[#0B444C]" />
-                <h3 className="font-extrabold text-base text-slate-900">Add New Saved Address</h3>
+                <h3 className="font-extrabold text-base text-slate-900">
+                  {myAddresses.length > 0 ? 'Edit Delivery Address' : 'Add Delivery Address'}
+                </h3>
               </div>
-              <div className="flex items-center gap-2 self-start sm:self-auto">
+              <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+                {/* Location GPS Enable / Disable Toggle Switch */}
                 <button
                   type="button"
-                  onClick={handleDetectGps}
+                  onClick={() => {
+                    const next = !isLocationGpsEnabled;
+                    setIsLocationGpsEnabled(next);
+                    if (next) {
+                      showToast('📍 Location GPS Enabled! Detecting live location...', 'teal');
+                      setTimeout(() => handleDetectGps(true), 100);
+                    } else {
+                      showToast('Location GPS Disabled', 'orange');
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 text-xs font-black px-3 py-1.5 rounded-xl border transition cursor-pointer shadow-2xs ${
+                    isLocationGpsEnabled
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100 ring-2 ring-emerald-400/20'
+                      : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
+                  }`}
+                  title="Enable or disable live GPS device access"
+                >
+                  <span className={`w-2.5 h-2.5 rounded-full ${isLocationGpsEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
+                  <span>{isLocationGpsEnabled ? 'Location GPS: Enabled' : 'Location GPS: Disabled'}</span>
+                </button>
+
+                {/* GPS Trigger Button */}
+                <button
+                  type="button"
+                  onClick={() => handleDetectGps(false)}
                   disabled={isDetectingGps}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold bg-teal-50 text-[#0B444C] border border-teal-200 hover:bg-teal-100 px-3 py-1.5 rounded-xl transition cursor-pointer disabled:opacity-50 shadow-2xs"
+                  className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl transition cursor-pointer shadow-2xs ${
+                    isLocationGpsEnabled
+                      ? 'bg-teal-50 text-[#0B444C] border border-teal-200 hover:bg-teal-100'
+                      : 'bg-slate-100 text-slate-400 border border-slate-200 hover:bg-slate-200 cursor-not-allowed'
+                  }`}
                 >
                   <Truck className="w-3.5 h-3.5 text-teal-600 animate-bounce" />
                   {isDetectingGps ? 'Detecting GPS...' : '📍 Use Current Location (GPS)'}
                 </button>
+
                 <button
                   onClick={() => setIsAddressModalOpen(false)}
                   className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
@@ -810,19 +1354,20 @@ export default function ProfilePage() {
               </div>
             </div>
 
-
             <form onSubmit={handleSaveAddress} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Area / Locality</label>
-                  <input
-                    type="text"
-                    value={addressFormData.area}
-                    onChange={(e) => setAddressFormData({ ...addressFormData, area: e.target.value })}
-                    placeholder="e.g. Navrangpura"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
-                  />
-                </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">Area / Locality *</label>
+                <input
+                  type="text"
+                  value={addressFormData.area}
+                  onChange={(e) => setAddressFormData({ ...addressFormData, area: e.target.value })}
+                  placeholder="e.g. Satellite / Vastrapur / Bopal"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Pincode *</label>
                   <input
@@ -830,67 +1375,65 @@ export default function ProfilePage() {
                     maxLength={6}
                     value={addressFormData.pincode}
                     onChange={(e) => setAddressFormData({ ...addressFormData, pincode: e.target.value.replace(/\D/g, '') })}
-                    placeholder="e.g. 380009"
+                    placeholder="e.g. 380015"
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
                     required
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">City *</label>
                   <input
                     type="text"
-                    value={addressFormData.city}
-                    onChange={(e) => setAddressFormData({ ...addressFormData, city: e.target.value })}
-                    placeholder="e.g. Ahmedabad"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
-                    required
+                    value="Ahmedabad"
+                    readOnly
+                    className="w-full px-3 py-2 text-xs bg-slate-100 border border-slate-200 rounded-xl font-bold text-slate-700 cursor-not-allowed"
                   />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">State *</label>
                   <input
                     type="text"
-                    value={addressFormData.state}
-                    onChange={(e) => setAddressFormData({ ...addressFormData, state: e.target.value })}
-                    placeholder="e.g. Gujarat"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
-                    required
+                    value="Gujarat"
+                    readOnly
+                    className="w-full px-3 py-2 text-xs bg-slate-100 border border-slate-200 rounded-xl font-bold text-slate-700 cursor-not-allowed"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">House No., Flat, Building, Street *</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-700">House No., Flat, Building, Street *</label>
+                  <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200/60">
+                    ✍️ Write Manually
+                  </span>
+                </div>
                 <input
+                  id="profile-house-no-input"
                   type="text"
                   value={addressFormData.address}
                   onChange={(e) => setAddressFormData({ ...addressFormData, address: e.target.value })}
-                  placeholder="e.g. Flat 301, Silver Tower"
+                  placeholder="e.g. Flat 301, Silver Tower, Block B"
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
                   required
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">Road name, Colony, Landmark</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-700">Road name, Colony, Landmark</label>
+                  <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200/60">
+                    ✍️ Write Manually
+                  </span>
+                </div>
                 <input
+                  id="profile-landmark-input"
                   type="text"
                   value={addressFormData.address_line}
                   onChange={(e) => setAddressFormData({ ...addressFormData, address_line: e.target.value })}
-                  placeholder="e.g. Near City Center Metro"
+                  placeholder="e.g. Near City Center Metro / Opposite Garden"
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#0B444C] focus:bg-white font-medium"
                 />
               </div>
-
-              {myAddresses.length === 0 && (
-                <div className="text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-200/90 rounded-xl px-3 py-2 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-teal-600 shrink-0"></span>
-                  <span>⭐ First Address: This will automatically be saved as your <strong>Primary Address</strong> (is_default: true).</span>
-                </div>
-              )}
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button
@@ -906,10 +1449,47 @@ export default function ProfilePage() {
                   className="px-5 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl shadow-md transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  {isSavingAddress ? 'Saving...' : 'Save Address'}
+                  {isSavingAddress ? 'Saving...' : (myAddresses.length > 0 ? 'Update Address' : 'Save Address')}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= GPS MANUAL FIELDS POPUP ================= */}
+      {showManualFieldsPopup && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 text-center space-y-4 relative">
+            <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto shadow-inner">
+              <AlertCircle className="w-7 h-7" />
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="font-black text-lg text-slate-900">
+                Action Required: Manual Input
+              </h3>
+              <div className="p-4 bg-amber-50 border border-amber-200/90 rounded-2xl text-xs text-amber-950 font-bold leading-relaxed">
+                &ldquo;House no and landmark fields need to write by you manually because they cannot be detected via GPS.&rdquo;
+              </div>
+              <p className="text-[11px] text-slate-500 leading-normal">
+                Your Area/Locality, City, State, and Pincode were fetched via live GPS. Please enter your House No. / Flat and Landmark manually.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowManualFieldsPopup(false);
+                setTimeout(() => {
+                  const inputEl = document.getElementById('profile-house-no-input');
+                  if (inputEl) inputEl.focus();
+                }, 100);
+              }}
+              className="w-full py-3 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold text-xs rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2"
+            >
+              <Check className="w-4 h-4" /> Got It, I'll Enter Them
+            </button>
           </div>
         </div>
       )}

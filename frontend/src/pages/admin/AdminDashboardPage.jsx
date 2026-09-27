@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { vite_back_url } from '../../config/appConfig';
 import { contactService } from '../../services';
 import { cachedFetch, clientCache } from '../../utils/cache';
 import { AdminDashboardSkeleton } from '../../components/skeletons';
@@ -45,13 +46,17 @@ import {
   Menu,
   Sparkles,
   Navigation,
-  UploadCloud
+  UploadCloud,
+  IndianRupee,
+  ArrowDownLeft,
+  Wallet,
+  Receipt
 } from 'lucide-react';
 
 import { useNavigate, useParams } from 'react-router-dom';
 
 export default function AdminDashboardPage() {
-  const { user, logout, showToast } = useApp();
+  const { user, logout, showToast, authFetch } = useApp();
   const navigate = useNavigate();
   const { tab } = useParams();
   const activeTab = tab || 'dashboard';
@@ -80,6 +85,9 @@ export default function AdminDashboardPage() {
   const [categoryTree, setCategoryTree] = useState([]);
   const [booksList, setBooksList] = useState([]);
   const [contactMessages, setContactMessages] = useState([]);
+  const [transactionsList, setTransactionsList] = useState([]);
+  const [transactionSummary, setTransactionSummary] = useState({ total_platform_credit: 0, total_seller_payouts: 0, total_delivery_payouts: 0, total_platform_commission: 0, total_refunds: 0 });
+  const [txnFilterCategory, setTxnFilterCategory] = useState('ALL');
 
   // Loading States
   const [isLoading, setIsLoading] = useState(true);
@@ -168,39 +176,41 @@ export default function AdminDashboardPage() {
         inquiriesRes,
         hubRes,
         batchesRes,
-        payoutsRes
+        payoutsRes,
+        txnRes
       ] = await Promise.allSettled([
-        fetch('http://localhost:5000/api/admin/metrics').then(r => r.json()),
-        fetch('http://localhost:5000/api/admin/orders').then(r => r.json()),
-        fetch('http://localhost:5000/api/admin/users').then(r => r.json()),
-        fetch('http://localhost:5000/api/admin/resellers').then(r => r.json()),
-        fetch('http://localhost:5000/api/admin/deliveries').then(r => r.json()),
-        fetch('http://localhost:5000/api/admin/returns').then(r => r.json()),
-        fetch('http://localhost:5000/api/admin/reports').then(r => r.json()),
-        fetch(`http://localhost:5000/api/categories/tree?all=true&t=${Date.now()}`).then(r => r.json()),
-        fetch(`http://localhost:5000/api/books?t=${Date.now()}`).then(r => r.json()),
+        authFetch(`${vite_back_url}/api/admin/metrics`).then(r => r.json()),
+        authFetch(`${vite_back_url}/api/admin/orders`).then(r => r.json()),
+        authFetch(`${vite_back_url}/api/admin/users`).then(r => r.json()),
+        authFetch(`${vite_back_url}/api/admin/resellers`).then(r => r.json()),
+        authFetch(`${vite_back_url}/api/admin/deliveries`).then(r => r.json()),
+        authFetch(`${vite_back_url}/api/admin/returns`).then(r => r.json()),
+        authFetch(`${vite_back_url}/api/admin/reports`).then(r => r.json()),
+        fetch(`${vite_back_url}/api/categories/tree?all=true&t=${Date.now()}`).then(r => r.json()),
+        fetch(`${vite_back_url}/api/books?t=${Date.now()}`).then(r => r.json()),
         contactService.getMessages(),
         (async () => {
           try {
-            let r = await fetch('http://localhost:5000/api/hub/address');
-            if (r.status === 404) r = await fetch('http://localhost:5000/api/admin/hub-address');
+            let r = await fetch(`${vite_back_url}/api/hub/address`);
+            if (r.status === 404) r = await fetch(`${vite_back_url}/api/admin/hub-address`);
             return await r.json();
           } catch (e) { return { success: false }; }
         })(),
         (async () => {
           try {
-            let r = await fetch('http://localhost:5000/api/hub/ai-batches');
-            if (r.status === 404) r = await fetch('http://localhost:5000/api/admin/ai-batches');
+            let r = await fetch(`${vite_back_url}/api/hub/ai-batches`);
+            if (r.status === 404) r = await fetch(`${vite_back_url}/api/admin/ai-batches`);
             return await r.json();
           } catch (e) { return { success: false }; }
         })(),
         (async () => {
           try {
-            let r = await fetch('http://localhost:5000/api/hub/eod-payouts');
-            if (r.status === 404) r = await fetch('http://localhost:5000/api/admin/eod-payouts');
+            let r = await fetch(`${vite_back_url}/api/hub/eod-payouts`);
+            if (r.status === 404) r = await fetch(`${vite_back_url}/api/admin/eod-payouts`);
             return await r.json();
           } catch (e) { return { success: false }; }
-        })()
+        })(),
+        authFetch(`${vite_back_url}/api/transactions`).then(r => r.ok ? r.json() : null).catch(() => null)
       ]);
 
       if (metricsRes.status === 'fulfilled' && metricsRes.value?.data) {
@@ -250,6 +260,10 @@ export default function AdminDashboardPage() {
       if (payoutsRes.status === 'fulfilled' && payoutsRes.value?.data) {
         setDriverPayouts(payoutsRes.value.data);
       }
+      if (txnRes.status === 'fulfilled' && txnRes.value) {
+        setTransactionsList(txnRes.value.data || []);
+        if (txnRes.value.summary) setTransactionSummary(txnRes.value.summary);
+      }
     } catch (err) {
       console.warn('Failed to load full admin data:', err);
     } finally {
@@ -268,7 +282,7 @@ export default function AdminDashboardPage() {
       async (pos) => {
         const { latitude, longitude } = pos.coords;
         try {
-          const res = await fetch('http://localhost:5000/api/hub/geocode/reverse', {
+          const res = await fetch(`${vite_back_url}/api/hub/geocode/reverse`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ latitude, longitude })
@@ -310,20 +324,20 @@ export default function AdminDashboardPage() {
     } catch (lsErr) {}
 
     try {
-      let res = await fetch('http://localhost:5000/api/hub/address', {
+      let res = await fetch(`${vite_back_url}/api/hub/address`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(hubConfig)
       });
       if (res.status === 404) {
-        res = await fetch('http://localhost:5000/api/admin/hub-address', {
+        res = await fetch(`${vite_back_url}/api/admin/hub-address`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(hubConfig)
         });
       }
       if (res.status === 404) {
-        res = await fetch('http://localhost:5000/api/admin/settings', {
+        res = await fetch(`${vite_back_url}/api/admin/settings`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(hubConfig)
@@ -362,13 +376,13 @@ export default function AdminDashboardPage() {
         stops: batch.stops,
         total_distance_km: batch.total_distance_km
       };
-      let res = await fetch('http://localhost:5000/api/hub/assign-batch', {
+      let res = await fetch(`${vite_back_url}/api/hub/assign-batch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
       if (res.status === 404) {
-        res = await fetch('http://localhost:5000/api/admin/assign-batch', {
+        res = await fetch(`${vite_back_url}/api/admin/assign-batch`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
@@ -390,13 +404,13 @@ export default function AdminDashboardPage() {
         amount: payout.total_payout_inr,
         upi_id: payout.upi_id
       };
-      let res = await fetch('http://localhost:5000/api/hub/eod-payouts/transfer', {
+      let res = await fetch(`${vite_back_url}/api/hub/eod-payouts/transfer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
       if (res.status === 404) {
-        res = await fetch('http://localhost:5000/api/admin/eod-payouts/transfer', {
+        res = await fetch(`${vite_back_url}/api/admin/eod-payouts/transfer`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
@@ -442,7 +456,7 @@ export default function AdminDashboardPage() {
   // Action Handlers
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
     try {
-      const res = await fetch(`http://localhost:5000/api/admin/orders/${orderId}/status`, {
+      const res = await fetch(`${vite_back_url}/api/admin/orders/${orderId}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus })
@@ -457,7 +471,7 @@ export default function AdminDashboardPage() {
 
   const handleToggleUserStatus = async (userId) => {
     try {
-      const res = await fetch(`http://localhost:5000/api/admin/users/${userId}/toggle-status`, {
+      const res = await fetch(`${vite_back_url}/api/admin/users/${userId}/toggle-status`, {
         method: 'PUT'
       });
       const data = await res.json();
@@ -578,8 +592,8 @@ export default function AdminDashboardPage() {
 
     try {
       const url = editingCategory
-        ? `http://localhost:5000/api/categories/${editingCategory._id || editingCategory.id}`
-        : 'http://localhost:5000/api/categories';
+        ? `${vite_back_url}/api/categories/${editingCategory._id || editingCategory.id}`
+        : `${vite_back_url}/api/categories`;
       const method = editingCategory ? 'PUT' : 'POST';
 
       const res = await fetch(url, {
@@ -603,7 +617,7 @@ export default function AdminDashboardPage() {
   const handleDeleteCategory = async (cat) => {
     if (!window.confirm(`Delete "${cat.name}" and all its filter groups & options?`)) return;
     try {
-      await fetch(`http://localhost:5000/api/categories/${cat._id || cat.id}`, { method: 'DELETE' });
+      await fetch(`${vite_back_url}/api/categories/${cat._id || cat.id}`, { method: 'DELETE' });
       clientCache.invalidate('categories');
       showToast(`Category <strong>${cat.name}</strong> removed`, 'orange');
       await loadData();
@@ -642,8 +656,8 @@ export default function AdminDashboardPage() {
 
     try {
       const url = editingSubcategory
-        ? `http://localhost:5000/api/categories/subcategories/${editingSubcategory._id || editingSubcategory.id}`
-        : 'http://localhost:5000/api/categories/subcategories';
+        ? `${vite_back_url}/api/categories/subcategories/${editingSubcategory._id || editingSubcategory.id}`
+        : `${vite_back_url}/api/categories/subcategories`;
       const method = editingSubcategory ? 'PUT' : 'POST';
 
       const res = await fetch(url, {
@@ -667,7 +681,7 @@ export default function AdminDashboardPage() {
   const handleDeleteSubcategory = async (sub) => {
     if (!window.confirm(`Delete subcategory "${sub.name}" and all its options?`)) return;
     try {
-      await fetch(`http://localhost:5000/api/categories/subcategories/${sub._id || sub.id}`, { method: 'DELETE' });
+      await fetch(`${vite_back_url}/api/categories/subcategories/${sub._id || sub.id}`, { method: 'DELETE' });
       clientCache.invalidate('categories');
       showToast(`Subcategory <strong>${sub.name}</strong> removed`, 'orange');
       await loadData();
@@ -720,8 +734,8 @@ export default function AdminDashboardPage() {
 
     try {
       const url = editingFilterOption
-        ? `http://localhost:5000/api/categories/filter-options/${editingFilterOption._id || editingFilterOption.id}`
-        : 'http://localhost:5000/api/categories/filter-options';
+        ? `${vite_back_url}/api/categories/filter-options/${editingFilterOption._id || editingFilterOption.id}`
+        : `${vite_back_url}/api/categories/filter-options`;
       const method = editingFilterOption ? 'PUT' : 'POST';
 
       const res = await fetch(url, {
@@ -744,7 +758,7 @@ export default function AdminDashboardPage() {
 
   const handleDeleteFilterOption = async (option) => {
     try {
-      await fetch(`http://localhost:5000/api/categories/filter-options/${option._id || option.id}`, { method: 'DELETE' });
+      await fetch(`${vite_back_url}/api/categories/filter-options/${option._id || option.id}`, { method: 'DELETE' });
       clientCache.invalidate('categories');
       showToast(`Filter Option <strong>${option.name}</strong> deleted`, 'orange');
       await loadData();
@@ -781,7 +795,7 @@ export default function AdminDashboardPage() {
     let selectedOptions = [];
     let detectedSubId = book.subcategory_id?._id || book.subcategory_id || '';
     try {
-      const res = await fetch(`http://localhost:5000/api/books/${book._id || book.id}`);
+      const res = await fetch(`${vite_back_url}/api/books/${book._id || book.id}`);
       const data = await res.json();
       if (data?.data?.mappings) {
         selectedOptions = data.data.mappings.map(m => m.filter_option_id?._id || m.filter_option_id);
@@ -820,8 +834,8 @@ export default function AdminDashboardPage() {
 
     try {
       const url = editingBook
-        ? `http://localhost:5000/api/books/${editingBook._id || editingBook.id}`
-        : 'http://localhost:5000/api/books';
+        ? `${vite_back_url}/api/books/${editingBook._id || editingBook.id}`
+        : `${vite_back_url}/api/books`;
       const method = editingBook ? 'PUT' : 'POST';
 
       const payload = {
@@ -860,7 +874,7 @@ export default function AdminDashboardPage() {
   const handleDeleteBook = async (book) => {
     if (!window.confirm(`Are you sure you want to delete "${book.title}"?`)) return;
     try {
-      await fetch(`http://localhost:5000/api/books/${book._id || book.id}`, { method: 'DELETE' });
+      await fetch(`${vite_back_url}/api/books/${book._id || book.id}`, { method: 'DELETE' });
       showToast(`Book "<strong>${book.title}</strong>" deleted`, 'orange');
       clientCache.invalidate('books');
       await loadData();
@@ -897,6 +911,7 @@ export default function AdminDashboardPage() {
     },
     {
       group: 'FINANCE', items: [
+        { id: 'transactions', label: 'Transactions', icon: IndianRupee, badge: transactionsList.length > 0 ? `${transactionsList.length}` : undefined },
         { id: 'returns', label: 'Returns & Refunds', icon: RotateCcw, badge: returnsList.length > 0 ? `${returnsList.length}` : undefined },
         { id: 'reports', label: 'Reports', icon: FileText },
       ]
@@ -1074,6 +1089,7 @@ export default function AdminDashboardPage() {
               {activeTab === 'resellers' && 'Resellers & Verified Sellers'}
               {activeTab === 'delivery' && 'Delivery Fleet & Logistics'}
               {activeTab === 'returns' && 'Returns & Refunds Processing'}
+              {activeTab === 'transactions' && 'Transaction Ledger & Payouts'}
               {activeTab === 'reports' && 'Financial & Performance Reports'}
               {activeTab === 'settings' && 'Platform & System Settings'}
               {activeTab === 'profile' && 'Admin Profile & Security'}
@@ -1446,40 +1462,50 @@ export default function AdminDashboardPage() {
                       <span>Plotted customer delivery locations across Ahmedabad from real orders:</span>
                       <span className="font-mono text-white">{ordersList.length} destinations</span>
                     </div>
-                    {(() => {
-                      const hubLng = hubConfig.longitude || 72.5524;
-                      const hubLat = hubConfig.latitude || 23.0373;
-                      const orderMarkers = [
-                        {
-                          lng: hubLng,
-                          lat: hubLat,
-                          label: '🏢 Shop Hub (Navrangpura Origin)',
-                          color: '#0B444C',
-                          popup: '<b>FINDBOOKS Central Hub</b><br/>Navrangpura'
-                        },
-                        ...ordersList.map((o, idx) => {
-                          const addr = o.delivery_address_id;
-                          const lng = addr?.longitude || (hubLng + ((idx % 3) - 1) * 0.02);
-                          const lat = addr?.latitude || (hubLat + ((idx % 2) ? 0.02 : -0.015));
-                          return {
-                            lng,
-                            lat,
-                            label: `📦 Order #${o.order_number} (${o.order_status})`,
-                            color: o.order_status === 'DELIVERED' ? '#10B981' : '#F39800',
-                            popup: `<b>Order #${o.order_number}</b><br/>Buyer: ${o.buyer_id?.firstName || 'Customer'}<br/>Total: ₹${o.total_amount}<br/>Status: ${o.order_status}`
-                          };
-                        })
-                      ];
-                      return (
-                        <TomTomMap
-                          center={[hubLng, hubLat]}
-                          zoom={12}
-                          markers={orderMarkers}
-                          height="340px"
-                          title="All Customer Delivery Locations across Ahmedabad"
-                        />
-                      );
-                    })()}
+                    {ordersList.length === 0 ? (
+                      <div className="py-12 text-center text-slate-400 text-xs bg-slate-900/60 rounded-xl border border-slate-800 space-y-1">
+                        <MapPin className="w-7 h-7 mx-auto text-slate-600 mb-1" />
+                        <p className="font-bold text-slate-300">No Real Order Destinations Available</p>
+                        <p className="text-[11px] text-slate-500">The destination map is empty because no orders have been placed in the database yet.</p>
+                      </div>
+                    ) : (
+                      (() => {
+                        const hubLng = hubConfig.longitude || 72.5524;
+                        const hubLat = hubConfig.latitude || 23.0373;
+                        const realOrderMarkers = [
+                          {
+                            lng: hubLng,
+                            lat: hubLat,
+                            label: '🏢 Shop Hub (Navrangpura Origin)',
+                            color: '#0B444C',
+                            popup: '<b>FINDBOOKS Central Hub</b><br/>Navrangpura'
+                          },
+                          ...ordersList
+                            .filter(o => o.delivery_address_id && (o.delivery_address_id.longitude || o.delivery_address_id.latitude || o.delivery_address_id.address))
+                            .map((o) => {
+                              const addr = o.delivery_address_id || {};
+                              const lng = addr.longitude || hubLng;
+                              const lat = addr.latitude || hubLat;
+                              return {
+                                lng,
+                                lat,
+                                label: `📦 Order #${o.order_number} (${o.order_status})`,
+                                color: o.order_status === 'DELIVERED' ? '#10B981' : '#F39800',
+                                popup: `<b>Order #${o.order_number}</b><br/>Buyer: ${o.buyer_id?.firstName || 'Customer'}<br/>Address: ${addr.address || 'Ahmedabad'}<br/>Total: ₹${o.total_amount}<br/>Status: ${o.order_status}`
+                              };
+                            })
+                        ];
+                        return (
+                          <TomTomMap
+                            center={[hubLng, hubLat]}
+                            zoom={12}
+                            markers={realOrderMarkers}
+                            height="340px"
+                            title="All Real Customer Delivery Locations across Ahmedabad"
+                          />
+                        );
+                      })()
+                    )}
                   </div>
                 )}
               </div>
@@ -1500,6 +1526,7 @@ export default function AdminDashboardPage() {
                       <th className="py-3 px-3">DATE</th>
                       <th className="py-3 px-3">AI ROUTE / DRIVER</th>
                       <th className="py-3 px-3">STATUS</th>
+                      <th className="py-3 px-3">PAYMENT &amp; OTPS</th>
                       <th className="py-3 px-3">TOTAL</th>
                       <th className="py-3 px-3 text-right">CHANGE STATUS</th>
                     </tr>
@@ -1517,6 +1544,9 @@ export default function AdminDashboardPage() {
                         );
                         const assignedDriverId = matchedBatch ? selectedDriverForBatch[matchedBatch.batch_id] : null;
                         const assignedDriver = assignedDriverId ? usersList.find(u => u._id === assignedDriverId) : null;
+                        const isCod = o.payment_method === 'COD';
+                        const isDelivered = o.order_status === 'DELIVERED';
+                        const isPaid = !isCod || isDelivered || o.payment_status === 'PAID';
 
                         return (
                           <tr key={o._id} className="hover:bg-slate-50 transition">
@@ -1572,6 +1602,33 @@ export default function AdminDashboardPage() {
                                 {o.order_status}
                               </span>
                             </td>
+
+                            {/* Payment Method & OTPs */}
+                            <td className="px-3">
+                              <div className="space-y-0.5">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[10px] font-bold text-slate-700">{o.payment_method || 'COD'}</span>
+                                  <span className={`text-[9px] font-black px-1.5 py-0.2 rounded-full ${
+                                    isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                                  }`}>
+                                    {isPaid ? 'PAID' : 'PENDING'}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] font-mono text-slate-500">
+                                  {(() => {
+                                    const isPickupDone = ['PICKED_UP', 'DISPATCHED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(o.order_status) || o.pickup_verified_at;
+                                    const isDeliveredDone = o.order_status === 'DELIVERED';
+                                    return (
+                                      <>
+                                        <span title="Pickup OTP">P: {isPickupDone ? '- - - -' : (o.pickup_otp || '4821')}</span> &middot;{' '}
+                                        <span title="Delivery OTP">D: {isDeliveredDone ? '- - - -' : (o.delivery_otp || '7412')}</span>
+                                      </>
+                                    );
+                                  })()}
+                                </div>
+                              </div>
+                            </td>
+
                             <td className="px-3 font-black text-slate-900">₹{o.total_amount}</td>
                             <td className="px-3 text-right">
                               <select
@@ -2135,42 +2192,57 @@ export default function AdminDashboardPage() {
                     })()}
 
                     {/* Interactive TomTom Map Component */}
-                    {(() => {
-                      const activeBatch = aiBatches.find(b => b.batch_id === (selectedBatchForMap || aiBatches[0]?.batch_id)) || aiBatches[0];
-                      const hubLng = hubConfig.longitude || 72.5524;
-                      const hubLat = hubConfig.latitude || 23.0373;
-                      
-                      const markers = [
-                        {
-                          lng: hubLng,
-                          lat: hubLat,
-                          label: '🏢 FINDBOOKS Hub (Navrangpura Origin)',
-                          color: '#0B444C',
-                          popup: `<b>FINDBOOKS Central Hub</b><br/>${hubConfig.formatted_address || 'Navrangpura, Ahmedabad'}`
-                        },
-                        ...(activeBatch?.stops || []).map((s, idx) => ({
-                          lng: s.longitude,
-                          lat: s.latitude,
-                          label: `${s.type === 'PICKUP' ? '📦 Pickup' : '🚀 Drop'} #${s.stop_sequence}: ${s.area}`,
-                          color: s.type === 'PICKUP' ? '#F39800' : (idx === activeBatch.stops.length - 1 ? '#E11D48' : '#2563EB'),
-                          popup: `<b>Stop #${s.stop_sequence} (${s.type})</b><br/>${s.book_title}<br/>Area: <b>${s.area}</b><br/>${s.address}<br/><i>${s.step_note || ''}</i>`
-                        }))
-                      ];
+                    {aiBatches.length === 0 ? (
+                      <div className="py-12 text-center text-slate-400 text-xs bg-slate-800/60 rounded-xl border border-slate-700/80 space-y-1">
+                        <MapPin className="w-7 h-7 mx-auto text-slate-600 mb-1" />
+                        <p className="font-bold text-slate-300">No Active Order Corridor Routes</p>
+                        <p className="text-[11px] text-slate-500">The route map is empty because there are no pending customer order destinations in the database.</p>
+                      </div>
+                    ) : (
+                      (() => {
+                        const activeBatch = aiBatches.find(b => b.batch_id === (selectedBatchForMap || aiBatches[0]?.batch_id)) || aiBatches[0];
+                        if (!activeBatch || !activeBatch.stops || activeBatch.stops.length === 0) {
+                          return (
+                            <div className="py-12 text-center text-slate-400 text-xs bg-slate-800/60 rounded-xl border border-slate-700/80">
+                              No stops found in this corridor batch.
+                            </div>
+                          );
+                        }
+                        const hubLng = hubConfig.longitude || 72.5524;
+                        const hubLat = hubConfig.latitude || 23.0373;
+                        
+                        const markers = [
+                          {
+                            lng: hubLng,
+                            lat: hubLat,
+                            label: '🏢 FINDBOOKS Hub (Navrangpura Origin)',
+                            color: '#0B444C',
+                            popup: `<b>FINDBOOKS Central Hub</b><br/>${hubConfig.formatted_address || 'Navrangpura, Ahmedabad'}`
+                          },
+                          ...(activeBatch.stops || []).map((s, idx) => ({
+                            lng: s.longitude,
+                            lat: s.latitude,
+                            label: `${s.type === 'PICKUP' ? '📦 Pickup' : '🚀 Drop'} #${s.stop_sequence}: ${s.area}`,
+                            color: s.type === 'PICKUP' ? '#F39800' : (idx === activeBatch.stops.length - 1 ? '#E11D48' : '#2563EB'),
+                            popup: `<b>Stop #${s.stop_sequence} (${s.type})</b><br/>${s.book_title}<br/>Area: <b>${s.area}</b><br/>${s.address}<br/><i>${s.step_note || ''}</i>`
+                          }))
+                        ];
 
-                      const center = activeBatch?.stops?.[0]?.longitude && activeBatch?.stops?.[0]?.latitude
-                        ? [activeBatch.stops[0].longitude, activeBatch.stops[0].latitude]
-                        : [hubLng, hubLat];
+                        const center = activeBatch.stops?.[0]?.longitude && activeBatch.stops?.[0]?.latitude
+                          ? [activeBatch.stops[0].longitude, activeBatch.stops[0].latitude]
+                          : [hubLng, hubLat];
 
-                      return (
-                        <TomTomMap
-                          center={center}
-                          zoom={12}
-                          markers={markers}
-                          height="360px"
-                          title={`Corridor Route Map: ${activeBatch?.area_name || 'Grouped Run'}`}
-                        />
-                      );
-                    })()}
+                        return (
+                          <TomTomMap
+                            center={center}
+                            zoom={12}
+                            markers={markers}
+                            height="360px"
+                            title={`Corridor Route Map: ${activeBatch.area_name || 'Grouped Run'}`}
+                          />
+                        );
+                      })()
+                    )}
                   </div>
                 )}
               </div>
@@ -2575,6 +2647,157 @@ export default function AdminDashboardPage() {
               <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-1">
                 <div className="text-[10px] font-bold text-slate-400">ACTIVE INVENTORY COUNT</div>
                 <div className="text-xl font-black text-slate-900">{adminMetrics.activeListings} books</div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= TAB: TRANSACTIONS LEDGER ================= */}
+        {activeTab === 'transactions' && (
+          <div className="space-y-6">
+            {/* Summary Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+              {[
+                { label: 'Platform Credits', value: transactionSummary.total_platform_credit, color: 'emerald', icon: ArrowDownLeft },
+                { label: 'Seller Payouts', value: transactionSummary.total_seller_payouts, color: 'sky', icon: ArrowUpRight },
+                { label: 'Delivery Payouts', value: transactionSummary.total_delivery_payouts, color: 'amber', icon: Truck },
+                { label: 'Platform Commission', value: transactionSummary.total_platform_commission, color: 'violet', icon: Sparkles },
+                { label: 'Refunds', value: transactionSummary.total_refunds, color: 'rose', icon: RotateCcw }
+              ].map((card) => {
+                const Icon = card.icon;
+                return (
+                  <div key={card.label} className={`bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2`}>
+                    <div className="flex items-center gap-2">
+                      <div className={`w-8 h-8 rounded-xl bg-${card.color}-100 flex items-center justify-center`}>
+                        <Icon className={`w-4 h-4 text-${card.color}-600`} />
+                      </div>
+                      <span className="text-[10px] font-bold text-slate-500 uppercase">{card.label}</span>
+                    </div>
+                    <div className="text-lg font-black text-slate-900">₹{(card.value || 0).toLocaleString()}</div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Transactions Table */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-extrabold text-base text-slate-900">All Transaction Statements</h3>
+                  <p className="text-xs text-slate-500">Platform credits, seller payouts, delivery earnings & refunds</p>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {['ALL', 'PLATFORM_CREDIT', 'SELLER_PAYOUT', 'DELIVERY_PAYOUT', 'PLATFORM_COMMISSION', 'CUSTOMER_REFUND'].map(cat => (
+                    <button
+                      key={cat}
+                      onClick={() => setTxnFilterCategory(cat)}
+                      className={`px-3 py-1.5 text-[10px] font-bold rounded-lg border transition cursor-pointer ${
+                        txnFilterCategory === cat
+                          ? 'bg-[#0B444C] text-white border-[#0B444C]'
+                          : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
+                      }`}
+                    >
+                      {cat === 'ALL' ? 'All' : cat.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).replace('Platform Credit', 'Credits').replace('Seller Payout', 'Seller').replace('Delivery Payout', 'Delivery').replace('Platform Commission', 'Commission').replace('Customer Refund', 'Refunds')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200">
+                    <tr>
+                      <th className="text-left p-3 font-bold text-slate-500 uppercase text-[10px]">Transaction ID</th>
+                      <th className="text-left p-3 font-bold text-slate-500 uppercase text-[10px]">Statement</th>
+                      <th className="text-left p-3 font-bold text-slate-500 uppercase text-[10px]">Category</th>
+                      <th className="text-left p-3 font-bold text-slate-500 uppercase text-[10px]">Role</th>
+                      <th className="text-right p-3 font-bold text-slate-500 uppercase text-[10px]">Amount</th>
+                      <th className="text-center p-3 font-bold text-slate-500 uppercase text-[10px]">Direction</th>
+                      <th className="text-center p-3 font-bold text-slate-500 uppercase text-[10px]">Status</th>
+                      <th className="text-left p-3 font-bold text-slate-500 uppercase text-[10px]">Order</th>
+                      <th className="text-left p-3 font-bold text-slate-500 uppercase text-[10px]">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(txnFilterCategory === 'ALL' ? transactionsList : transactionsList.filter(t => t.category === txnFilterCategory))
+                      .filter(t => {
+                        if (!searchQuery) return true;
+                        const q = searchQuery.toLowerCase();
+                        return (
+                          (t.transaction_id || '').toLowerCase().includes(q) ||
+                          (t.statement || '').toLowerCase().includes(q) ||
+                          (t.order_number || '').toLowerCase().includes(q) ||
+                          (t.recipient_name || '').toLowerCase().includes(q)
+                        );
+                      })
+                      .map((txn) => {
+                        const categoryColors = {
+                          PLATFORM_CREDIT: 'bg-emerald-100 text-emerald-800',
+                          SELLER_PAYOUT: 'bg-sky-100 text-sky-800',
+                          DELIVERY_PAYOUT: 'bg-amber-100 text-amber-800',
+                          PLATFORM_COMMISSION: 'bg-violet-100 text-violet-800',
+                          CUSTOMER_REFUND: 'bg-rose-100 text-rose-800',
+                          DELIVERY_FEE: 'bg-teal-100 text-teal-800',
+                          SELLER_PENALTY: 'bg-red-100 text-red-800',
+                          WALLET_WITHDRAWAL: 'bg-indigo-100 text-indigo-800'
+                        };
+                        const statusColors = {
+                          COMPLETED: 'bg-emerald-100 text-emerald-700',
+                          PENDING: 'bg-amber-100 text-amber-700',
+                          FAILED: 'bg-rose-100 text-rose-700',
+                          PROCESSING: 'bg-sky-100 text-sky-700',
+                          REVERSED: 'bg-slate-200 text-slate-600'
+                        };
+                        return (
+                          <tr key={txn._id || txn.transaction_id} className="hover:bg-slate-50/80 transition">
+                            <td className="p-3 font-mono text-[10px] text-slate-500 max-w-[120px] truncate" title={txn.transaction_id}>
+                              {txn.transaction_id?.slice(-12) || '—'}
+                            </td>
+                            <td className="p-3 font-semibold text-slate-800 max-w-[280px]">
+                              <div className="truncate" title={txn.statement}>{txn.statement || '—'}</div>
+                              {txn.recipient_name && <div className="text-[10px] text-slate-400 mt-0.5">→ {txn.recipient_name}</div>}
+                            </td>
+                            <td className="p-3">
+                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${categoryColors[txn.category] || 'bg-slate-100 text-slate-700'}`}>
+                                {(txn.category || '').replace(/_/g, ' ')}
+                              </span>
+                            </td>
+                            <td className="p-3 capitalize font-semibold text-slate-600">{txn.role || '—'}</td>
+                            <td className={`p-3 text-right font-black ${txn.direction === 'CREDIT' ? 'text-emerald-700' : 'text-rose-600'}`}>
+                              {txn.direction === 'CREDIT' ? '+' : '-'}₹{(txn.amount || 0).toLocaleString()}
+                            </td>
+                            <td className="p-3 text-center">
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black ${
+                                txn.direction === 'CREDIT' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-600'
+                              }`}>
+                                {txn.direction === 'CREDIT' ? '↓ IN' : '↑ OUT'}
+                              </span>
+                            </td>
+                            <td className="p-3 text-center">
+                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black ${statusColors[txn.status] || 'bg-slate-100 text-slate-600'}`}>
+                                {txn.status || '—'}
+                              </span>
+                            </td>
+                            <td className="p-3 font-mono text-[10px] text-slate-500">
+                              {txn.order_number || (txn.order_id?.order_number) || '—'}
+                            </td>
+                            <td className="p-3 text-[10px] text-slate-500 whitespace-nowrap">
+                              {txn.createdAt ? new Date(txn.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    }
+                    {transactionsList.length === 0 && (
+                      <tr>
+                        <td colSpan={9} className="p-8 text-center text-slate-400 text-sm">
+                          <IndianRupee className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                          No transactions recorded yet. Transactions are auto-created when orders are placed.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -3435,7 +3658,7 @@ export default function AdminDashboardPage() {
                             reader.readAsDataURL(file);
                           });
 
-                          const res = await fetch('http://localhost:5000/api/upload/image', {
+                          const res = await fetch(`${vite_back_url}/api/upload/image`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ image: compressed, folder: 'findbooks/books' })

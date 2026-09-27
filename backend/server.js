@@ -17,7 +17,6 @@ try {
 import express from 'express';
 import cors from 'cors';
 import connectDB from './config/db.js';
-
 import authRoutes from './routes/auth.js';
 import bookRoutes from './routes/books.js';
 import orderRoutes from './routes/orders.js';
@@ -31,17 +30,27 @@ import uploadRoutes from './routes/upload.js';
 import mapRoutes from './routes/map.js';
 import hubRoutes from './routes/hub.js';
 import cartRoutes from './routes/cart.js';
+import transactionRoutes from './routes/transactions.js';
 
 // Connect to MongoDB
 connectDB();
 
 const app = express();
 
-// Global Middleware
-app.use(cors({
-  origin: '*',
-  credentials: true
-}));
+// Global Middleware - Robust CORS handling (explicit origin reflection + preflight handling)
+app.use((req, res, next) => {
+  const origin = req.headers.origin || 'http://localhost:5173';
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-access-token, x-refresh-token, x-user-id');
+  res.setHeader('Access-Control-Expose-Headers', 'x-new-access-token, authorization');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  next();
+});
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
@@ -72,6 +81,7 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api/map', mapRoutes);
 app.use('/api/hub', hubRoutes);
 app.use('/api/cart', cartRoutes);
+app.use('/api/transactions', transactionRoutes);
 
 // 404 Route Handler for undefined endpoints
 app.use((req, res, next) => {
