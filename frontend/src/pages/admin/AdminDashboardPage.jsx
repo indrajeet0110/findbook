@@ -1953,10 +1953,16 @@ export default function AdminDashboardPage() {
                                 <option value="PLACED">PLACED</option>
                                 <option value="CONFIRMED">CONFIRMED</option>
                                 <option value="DISPATCHED">DISPATCHED</option>
-                                <option value="OUT_FOR_DELIVERY">OUT FOR DELIVERY</option>
-                                <option value="DELIVERED">DELIVERED</option>
                                 <option value="CANCELLED">CANCELLED</option>
-                                <option value="RETURNED">RETURNED</option>
+                                {['OUT_FOR_DELIVERY', 'DELIVERED', 'RETURNED'].includes(o.order_status) && (
+                                  <option value={o.order_status} disabled>
+                                    {o.order_status === 'OUT_FOR_DELIVERY'
+                                      ? 'OUT FOR DELIVERY (Delivery Agent)'
+                                      : o.order_status === 'DELIVERED'
+                                      ? 'DELIVERED (OTP Verified)'
+                                      : 'RETURNED (Processed)'}
+                                  </option>
+                                )}
                               </select>
                             </td>
                           </tr>

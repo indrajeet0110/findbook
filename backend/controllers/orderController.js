@@ -98,20 +98,22 @@ export const createOrder = async (req, res) => {
         }
       }
 
-      // Handle stock tracking
+      // Handle stock tracking atomically
       if (dbBook) {
         if (itemType === 'reseller') {
           // RESELL BOOK: 1-of-1 student listing marked as SOLD
-          dbBook.stock = 0;
-          dbBook.status = 'SOLD';
-          await dbBook.save();
+          await Book.updateOne(
+            { _id: dbBook._id },
+            { $set: { stock: 0, status: 'SOLD' } }
+          );
         } else {
           // NEW BOOK: Decrement stock managed by inventory
-          dbBook.stock = Math.max(0, (dbBook.stock || 1) - qty);
-          if (dbBook.stock === 0) {
-            dbBook.status = 'SOLD_OUT';
-          }
-          await dbBook.save();
+          const nextStock = Math.max(0, (dbBook.stock || 1) - qty);
+          const nextStatus = nextStock === 0 ? 'SOLD_OUT' : dbBook.status;
+          await Book.updateOne(
+            { _id: dbBook._id },
+            { $set: { stock: nextStock, status: nextStatus } }
+          );
         }
       }
     }
@@ -119,6 +121,7 @@ export const createOrder = async (req, res) => {
     const hasResellItems = embeddedItems.some(it => (it.book_type || '').toLowerCase() === 'reseller' || it.seller_id);
     const collection_status = hasResellItems ? 'PENDING' : 'NOT_APPLICABLE';
     const delivery_status = hasResellItems ? 'WAITING_COLLECTION' : 'READY_FOR_DISPATCH';
+    const estimatedDriverEarnings = Math.round(Math.max(35, (Number(total_amount) || 0) * 0.1) * 0.75);
 
     const newOrder = new Order({
       order_number,
@@ -619,13 +622,17 @@ export const verifyRazorpayPayment = async (req, res) => {
 
         if (dbBook) {
           if (itemType === 'reseller') {
-            dbBook.stock = 0;
-            dbBook.status = 'SOLD';
-            await dbBook.save();
+            await Book.updateOne(
+              { _id: dbBook._id },
+              { $set: { stock: 0, status: 'SOLD' } }
+            );
           } else {
-            dbBook.stock = Math.max(0, (dbBook.stock || 1) - qty);
-            if (dbBook.stock === 0) dbBook.status = 'SOLD_OUT';
-            await dbBook.save();
+            const nextStock = Math.max(0, (dbBook.stock || 1) - qty);
+            const nextStatus = nextStock === 0 ? 'SOLD_OUT' : dbBook.status;
+            await Book.updateOne(
+              { _id: dbBook._id },
+              { $set: { stock: nextStock, status: nextStatus } }
+            );
           }
         }
       }

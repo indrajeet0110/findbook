@@ -571,8 +571,8 @@ export default function DeliveryPartnerPage() {
                       const isReturn = t.stage === 'RETURN_PICKUP';
                       const isPickup = t.stage === 'PICKUP';
                       const seed = ((t.order_number || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0) % 50) / 1000;
-                      const lng = isPickup ? (72.5400 + seed * 0.03) : isReturn ? (72.5600 + seed * 0.02) : (72.5200 + seed * 0.05);
-                      const lat = isPickup ? (23.0300 + seed * 0.03) : isReturn ? (23.0450 + seed * 0.02) : (23.0150 + seed * 0.04);
+                      const lng = t.delivery_address?.longitude || t.longitude || t.seller_address?.longitude || (isPickup ? (72.5400 + seed * 0.03) : isReturn ? (72.5600 + seed * 0.02) : (72.5200 + seed * 0.05));
+                      const lat = t.delivery_address?.latitude || t.latitude || t.seller_address?.latitude || (isPickup ? (23.0300 + seed * 0.03) : isReturn ? (23.0450 + seed * 0.02) : (23.0150 + seed * 0.04));
                       
                       const type = isReturn ? 'RETURN' : isPickup ? 'PICKUP' : 'DROP';
                       const label = isReturn ? `🔄 Return: #${t.order_number}` : isPickup ? `📚 Pickup: #${t.order_number}` : `🏠 Drop: #${t.order_number}`;

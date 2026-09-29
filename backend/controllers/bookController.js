@@ -399,11 +399,28 @@ export const updateBook = async (req, res) => {
     }
 
     const updateData = { ...req.body };
+    delete updateData._id;
+    delete updateData.id;
+    delete updateData.createdAt;
+    delete updateData.updatedAt;
+    delete updateData.__v;
+
     if (updateData.category_id === '' || updateData.category_id === 'null') {
       updateData.category_id = null;
     }
     if (updateData.original_price !== undefined) updateData.original_price = Number(updateData.original_price);
     if (updateData.expected_price !== undefined) updateData.expected_price = Number(updateData.expected_price);
+
+    // If reviews was passed as a primitive (e.g. 0 or '0'), map to ratings_count and remove reviews from $set
+    if (updateData.reviews !== undefined && !Array.isArray(updateData.reviews)) {
+      if (typeof updateData.reviews === 'number' || typeof updateData.reviews === 'string') {
+        const parsedCount = Number(updateData.reviews);
+        if (!isNaN(parsedCount)) {
+          updateData.ratings_count = parsedCount;
+        }
+      }
+      delete updateData.reviews;
+    }
 
     const updatedBook = await Book.findByIdAndUpdate(
       req.params.id,

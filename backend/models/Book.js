@@ -111,4 +111,25 @@ const bookSchema = new mongoose.Schema({
   timestamps: true
 });
 
+// Auto-sanitize reviews field if it comes from legacy records or requests as a primitive (e.g. 0 or '0')
+bookSchema.pre('validate', function(next) {
+  if (this.reviews !== undefined && !Array.isArray(this.reviews)) {
+    if (typeof this.reviews === 'number' || typeof this.reviews === 'string') {
+      const parsed = Number(this.reviews);
+      if (!isNaN(parsed) && !this.ratings_count) {
+        this.ratings_count = parsed;
+      }
+    }
+    this.reviews = [];
+  }
+  next();
+});
+
+bookSchema.pre('save', function(next) {
+  if (this.reviews !== undefined && !Array.isArray(this.reviews)) {
+    this.reviews = [];
+  }
+  next();
+});
+
 export default mongoose.model('Book', bookSchema);

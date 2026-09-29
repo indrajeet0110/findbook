@@ -11,6 +11,7 @@ import {
   ArrowRight, Navigation, AlertCircle, Info, RotateCcw, Sparkles
 } from 'lucide-react';
 import { ProfilePageSkeleton } from '../../components/skeletons';
+import AddressAutocomplete from '../../components/AddressAutocomplete';
 
 export default function ProfilePage() {
   const { user, logout, showToast, accessToken, updateUser, refreshSession, authFetch } = useApp();
@@ -765,11 +766,19 @@ export default function ProfilePage() {
                             </span>
                           </span>
                           {order.order_status !== 'CANCELLED' && (
-                            <span className={`text-[10px] font-mono font-black px-1.5 py-0.2 rounded border ${
-                              isDelivered ? 'bg-slate-100 text-slate-500 border-slate-200' : 'bg-amber-100 text-amber-900 border-amber-300'
-                            }`}>
-                              Delivery OTP: {isDelivered ? '- - - -' : (order.delivery_otp || '')}
-                            </span>
+                            isDelivered ? (
+                              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded border bg-slate-100 text-slate-500 border-slate-200">
+                                Delivery OTP: - - - - (Verified)
+                              </span>
+                            ) : order.order_status === 'OUT_FOR_DELIVERY' || order.delivery_otp_released ? (
+                              <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded border bg-amber-100 text-amber-950 border-amber-400 shadow-2xs animate-pulse">
+                                📍 Delivery OTP: <strong>{order.delivery_otp || ''}</strong> (Share with Rider)
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-medium px-2 py-0.5 rounded border bg-slate-100 text-slate-500 border-slate-200" title="Generated when rider is out for delivery">
+                                🔒 Delivery OTP: Unlocks upon Out for Delivery
+                              </span>
+                            )
                           )}
                         </div>
 
@@ -1509,6 +1518,32 @@ export default function ProfilePage() {
             </div>
 
             <form onSubmit={handleSaveAddress} className="space-y-4">
+              {/* TomTom Search Autocomplete Bar */}
+              <div className="space-y-1.5 bg-teal-50/50 p-3 rounded-2xl border border-teal-200/60">
+                <label className="text-xs font-black text-[#0B444C] flex items-center justify-between">
+                  <span>Search Address</span>
+                  <span className="text-[10px] text-teal-700 font-bold">Instant Fill</span>
+                </label>
+                <AddressAutocomplete
+                  placeholder="Type apartment, street, area, or landmark..."
+                  onSelect={(selected) => {
+                    setAddressFormData(prev => ({
+                      ...prev,
+                      addressLine1: selected.addressLine1 || prev.addressLine1,
+                      addressLine2: selected.addressLine2 || selected.city || prev.addressLine2,
+                      area: selected.addressLine2 || selected.city || prev.area,
+                      city: selected.city || prev.city || 'Ahmedabad',
+                      state: selected.state || prev.state || 'Gujarat',
+                      pincode: selected.pincode || prev.pincode,
+                      latitude: selected.latitude,
+                      longitude: selected.longitude,
+                      formatted_address: selected.fullAddress
+                    }));
+                    showToast(`📍 Address selected: <strong>${selected.fullAddress}</strong>`, 'teal');
+                  }}
+                />
+              </div>
+
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-700">Area / Locality *</label>
                 <input

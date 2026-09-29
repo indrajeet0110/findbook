@@ -6,6 +6,7 @@ import { useApp, getCookie } from '../../context/AppContext';
 import { Check, UploadCloud, BookOpen, MapPin, Sparkles, Tag, ShieldCheck, Image as ImageIcon, Info, Trash2, AlertCircle, CheckCircle2, Home, Building2, GraduationCap } from 'lucide-react';
 import { cachedFetch, clientCache } from '../../utils/cache';
 import { SellBookPageSkeleton } from '../../components/skeletons';
+import AddressAutocomplete from '../../components/AddressAutocomplete';
 
 export default function SellBookPage() {
   const { showToast, user, accessToken, vite_back_url, authFetch } = useApp();
@@ -990,6 +991,32 @@ export default function SellBookPage() {
               </div>
 
               <div className="space-y-4">
+                {/* TomTom Search Autocomplete Bar */}
+                <div className="space-y-1.5 bg-teal-50/50 p-3 rounded-2xl border border-teal-200/60">
+                  <label className="text-xs font-black text-[#0B444C] flex items-center justify-between">
+                    <span>Search Pickup Address (TomTom Autocomplete)</span>
+                    <span className="text-[10px] text-teal-700 font-bold">Instant Fill</span>
+                  </label>
+                  <AddressAutocomplete
+                    placeholder="Search hostel, college, street, area, or landmark..."
+                    onSelect={(selected) => {
+                      setPickupAddress(prev => ({
+                        ...prev,
+                        addressLine1: selected.addressLine1 || prev.addressLine1,
+                        addressLine2: selected.addressLine2 || selected.city || prev.addressLine2,
+                        area: selected.addressLine2 || selected.city || prev.area,
+                        city: selected.city || prev.city,
+                        state: selected.state || prev.state,
+                        pincode: selected.pincode || prev.pincode,
+                        latitude: selected.latitude,
+                        longitude: selected.longitude,
+                        formatted_address: selected.fullAddress
+                      }));
+                      showToast(`📍 Pickup location detected: <strong>${selected.fullAddress}</strong>`, 'teal');
+                    }}
+                  />
+                </div>
+
                 {/* Pincode, State, City, Area */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
                   <div className="space-y-1">

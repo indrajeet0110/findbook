@@ -588,7 +588,7 @@ export function AppProvider({ children }) {
 
   // Active Catalog Filters
   const [activeFilters, setActiveFilters] = useState({});
-  const [paymentMethod, setPaymentMethod] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('razorpay');
 
   const removeFilter = (filterKey) => {
     setActiveFilters((prev) => {

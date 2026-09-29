@@ -10,6 +10,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { CheckoutPageSkeleton } from '../../components/skeletons';
 import { clientCache } from '../../utils/cache';
+import AddressAutocomplete from '../../components/AddressAutocomplete';
 
 export default function CheckoutPage() {
   const {
@@ -345,6 +346,13 @@ export default function CheckoutPage() {
       setIsAddingNewAddress(true);
     }
   }, [user, accessToken]);
+
+  // Ensure a default payment method is always pre-selected upon checkout load
+  useEffect(() => {
+    if (!paymentMethod) {
+      setPaymentMethod('razorpay');
+    }
+  }, [paymentMethod, setPaymentMethod]);
 
   // Dynamic Price Calculations based on live cart items & TomTom driving distance
   const subtotal = cart.reduce((sum, item) => sum + ((Number(item.price) || 0) * (item.qty || 1)), 0);
@@ -1040,6 +1048,38 @@ export default function CheckoutPage() {
 
 
                   <div className="space-y-4">
+                    {/* TomTom Search Autocomplete Bar */}
+                    <div className="space-y-1.5 bg-teal-50/50 p-3 rounded-2xl border border-teal-200/60">
+                      <label className="text-xs font-black text-[#0B444C] flex items-center justify-between">
+                        <span>Search Delivery Address (TomTom Autocomplete)</span>
+                        <span className="text-[10px] text-teal-700 font-bold">Instant Fill</span>
+                      </label>
+                      <AddressAutocomplete
+                        placeholder="Type apartment, street, colony, area, or landmark..."
+                        onSelect={(selected) => {
+                          setAddressFormData(prev => ({
+                            ...prev,
+                            addressLine1: selected.addressLine1 || prev.addressLine1,
+                            addressLine2: selected.addressLine2 || selected.city || prev.addressLine2,
+                            area: selected.addressLine2 || selected.city || prev.area,
+                            city: selected.city || prev.city || 'Ahmedabad',
+                            state: selected.state || prev.state || 'Gujarat',
+                            pincode: selected.pincode || prev.pincode,
+                            latitude: selected.latitude,
+                            longitude: selected.longitude
+                          }));
+                          showToast(`📍 Address selected: <strong>${selected.fullAddress}</strong>`, 'teal');
+                          if (selected.latitude && selected.longitude) {
+                            calculateBackendDistance({
+                              dest_lat: selected.latitude,
+                              dest_lon: selected.longitude,
+                              dest_pincode: selected.pincode
+                            });
+                          }
+                        }}
+                      />
+                    </div>
+
                     {/* Area Input */}
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-slate-700">Area / Locality *</label>

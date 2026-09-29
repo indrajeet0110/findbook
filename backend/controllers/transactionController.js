@@ -326,6 +326,49 @@ export const recordSellerPenaltyTransaction = async (orderId, penaltyAmount, rea
   }
 };
 
+/**
+ * Helper called when a return order is collected and verified by delivery partner:
+ * 1. Debits the refund amount from the Platform financial ledger to the Buyer
+ * 2. Records BUYER_REFUND transaction in the ledger
+ */
+export const recordOrderRefundTransaction = async (returnOrder) => {
+  try {
+    if (!returnOrder) return;
+    const refundTxnId = returnOrder.refund_ref || `TXN-REF-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const buyerId = returnOrder.buyer_id?._id || returnOrder.buyer_id;
+    const recipientName = returnOrder.buyer_name || 'Customer';
+    const amount = Number(returnOrder.refund_amount || 0);
+
+    const refundTxn = await Transaction.create({
+      transaction_id: refundTxnId,
+      order_id: returnOrder.order_id,
+      order_number: returnOrder.order_number,
+      user_id: buyerId,
+      recipient_name: recipientName,
+      role: 'buyer',
+      category: 'BUYER_REFUND',
+      direction: 'DEBIT',
+      amount: amount,
+      currency: 'INR',
+      payment_method: returnOrder.refund_method || 'UPI',
+      payment_gateway_ref: returnOrder.refund_upi_id || '',
+      status: 'COMPLETED',
+      statement: `Buyer Refund: ₹${amount} refunded to ${recipientName} (${returnOrder.refund_method || 'UPI'}) for returned Order #${returnOrder.order_number}`,
+      metadata: {
+        return_order_id: returnOrder._id,
+        order_number: returnOrder.order_number,
+        refund_method: returnOrder.refund_method,
+        refund_upi_id: returnOrder.refund_upi_id,
+        reason: returnOrder.reason
+      }
+    });
+
+    return refundTxn;
+  } catch (err) {
+    console.error('Error recording order refund transaction:', err.message);
+  }
+};
+
 // @desc    Get all transactions (Admin Ledger)
 // @route   GET /api/transactions
 export const getAllTransactions = async (req, res) => {
