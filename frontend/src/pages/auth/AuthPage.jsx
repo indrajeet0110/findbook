@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import Footer from '../../components/Footer';
 import { useNavigate, useLocation } from 'react-router-dom';
 import BrandLogo from '../../components/BrandLogo';
+import { Mail, Lock, Eye, EyeOff, ArrowRight, User, Truck } from 'lucide-react';
 
 
 export default function AuthPage() {

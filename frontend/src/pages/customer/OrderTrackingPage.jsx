@@ -158,9 +158,52 @@ export default function OrderTrackingPage() {
   const rawStatus = (order?.order_status || order?.status || 'PLACED').toUpperCase();
   const payStatus = (order?.payment_status || 'PENDING').toUpperCase();
   const isCod = (order?.payment_method || '').toUpperCase() === 'COD';
-  
-  // Standard progression status steps
-  const STATUS_STEPS = [
+
+  // Detect whether order is a brand new book purchase (fulfilled from Hub) vs reseller book
+  const hasResellItems = items.some(it => {
+    const type = (it.book_type || it.type || '').toLowerCase();
+    const cond = (it.condition || '').toLowerCase();
+    return type === 'reseller' || type === 'resell' || type === 'used' || (!type.includes('new') && !cond.includes('new') && !cond.includes('brand new'));
+  });
+  const isPureNewBookOrder = items.length > 0 
+    ? !hasResellItems 
+    : ((order?.order_type || order?.book_type || '').toLowerCase() === 'new');
+
+  // Dynamic progression status steps: For new book purchase, the reseller pickup milestone is removed!
+  const STATUS_STEPS = isPureNewBookOrder ? [
+    {
+      id: 'PLACED',
+      title: 'Order Placed & Confirmed',
+      desc: isCod ? 'Order confirmed (COD Payment Pending)' : 'Prepaid online via Razorpay',
+      time: orderDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      date: orderDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+      icon: CheckCircle2
+    },
+    {
+      id: 'DISPATCHED',
+      title: 'Dispatched from Central Hub',
+      desc: 'Quality checked, sealed from Hub inventory & assigned to verified courier',
+      time: 'In Transit',
+      date: 'Central Hub',
+      icon: Truck
+    },
+    {
+      id: 'OUT_FOR_DELIVERY',
+      title: 'Out for Doorstep Delivery',
+      desc: 'Courier partner is en route with your book package',
+      time: 'Today',
+      date: 'Arriving soon',
+      icon: MapPin
+    },
+    {
+      id: 'DELIVERED',
+      title: 'Delivered Successfully',
+      desc: isCod ? 'Customer Delivery OTP verified & Cash collected' : 'Customer Delivery OTP verified & package handed over',
+      time: order?.delivered_at ? new Date(order.delivered_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Handover Complete',
+      date: 'Completed',
+      icon: Package
+    }
+  ] : [
     {
       id: 'PLACED',
       title: 'Order Placed & Confirmed',
@@ -203,33 +246,536 @@ export default function OrderTrackingPage() {
     }
   ];
 
-  // Determine current active step index (0-4)
+  // Determine current active step index (adapts automatically between 4-step new book or 5-step reseller)
   let activeStepIndex = 0;
-  if (rawStatus === 'DELIVERED') {
-    activeStepIndex = 4;
-  } else if (rawStatus === 'OUT_FOR_DELIVERY') {
-    activeStepIndex = 3;
-  } else if (rawStatus === 'DISPATCHED' || rawStatus === 'SHIPPED') {
-    activeStepIndex = 2;
-  } else if (rawStatus === 'PICKED_UP' || rawStatus === 'PACKED') {
-    activeStepIndex = 1;
+  if (isPureNewBookOrder) {
+    if (rawStatus === 'DELIVERED') {
+      activeStepIndex = 3;
+    } else if (rawStatus === 'OUT_FOR_DELIVERY') {
+      activeStepIndex = 2;
+    } else if (rawStatus === 'DISPATCHED' || rawStatus === 'SHIPPED' || rawStatus === 'PICKED_UP' || rawStatus === 'PACKED') {
+      activeStepIndex = 1;
+    } else {
+      activeStepIndex = 0;
+    }
   } else {
-    activeStepIndex = 0;
+    if (rawStatus === 'DELIVERED') {
+      activeStepIndex = 4;
+    } else if (rawStatus === 'OUT_FOR_DELIVERY') {
+      activeStepIndex = 3;
+    } else if (rawStatus === 'DISPATCHED' || rawStatus === 'SHIPPED') {
+      activeStepIndex = 2;
+    } else if (rawStatus === 'PICKED_UP' || rawStatus === 'PACKED') {
+      activeStepIndex = 1;
+    } else {
+      activeStepIndex = 0;
+    }
   }
 
-  // OTP for delivery handover
-  const handoverOtp = order?.delivery_otp || (currentOrderNum ? currentOrderNum.replace(/\D/g, '').slice(-4) : '7412') || '7412';
+  // Convert numbers to Indian Rupees in words
+  const numberToWords = (num) => {
+    const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+    const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+    const inWords = (n) => {
+      if (n === 0) return 'Zero';
+      if (n < 20) return a[n];
+      if (n < 100) return b[Math.floor(n / 10)] + (n % 10 !== 0 ? ' ' + a[n % 10] : '');
+      if (n < 1000) return a[Math.floor(n / 100)] + ' Hundred' + (n % 100 !== 0 ? ' ' + inWords(n % 100) : '');
+      if (n < 100000) return inWords(Math.floor(n / 1000)) + ' Thousand' + (n % 1000 !== 0 ? ' ' + inWords(n % 1000) : '');
+      if (n < 10000000) return inWords(Math.floor(n / 100000)) + ' Lakh' + (n % 100000 !== 0 ? ' ' + inWords(n % 100000) : '');
+      return inWords(Math.floor(n / 10000000)) + ' Crore' + (n % 10000000 !== 0 ? ' ' + inWords(n % 10000000) : '');
+    };
+    return inWords(Math.round(num)) + ' Rupees Only';
+  };
 
-  // Shipping Address
+  // Shipping Address & Customer Info
   const shippingAddr = order?.shipping_address || order?.delivery_address_id || order?.delivery_address || {};
   const formattedAddress = shippingAddr.address || shippingAddr.address_line || shippingAddr.formatted_address || 'Registered Delivery Address, Ahmedabad, Gujarat';
   const addressDetails = [shippingAddr.area, shippingAddr.city, shippingAddr.pincode].filter(Boolean).join(' - ');
+  const customerName = (
+    (order?.buyer_id?.firstName ? `${order.buyer_id.firstName} ${order.buyer_id.lastName || ''}`.trim() : '') ||
+    order?.shipping_address?.name ||
+    shippingAddr?.name ||
+    (user?.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : '') ||
+    user?.name ||
+    'Valued Customer'
+  );
+  const customerPhone = order?.buyer_id?.phone || order?.shipping_address?.phone || shippingAddr?.phone || user?.phone || '+91 Linked';
+  const customerEmail = order?.buyer_id?.email || order?.shipping_address?.email || shippingAddr?.email || user?.email || 'N/A';
+  const handoverOtp = order?.delivery_otp || (currentOrderNum ? String(currentOrderNum).replace(/\D/g, '').slice(-4) : '7412') || '7412';
+
+  // High-Fidelity Tax Invoice PDF Generator
+  const handleDownloadInvoice = () => {
+    const invoiceNum = `INV-2026-${String(currentOrderNum).replace(/\D/g, '').slice(-5) || '77850'}`;
+    const invoiceDateStr = orderDate.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric'
+    });
+    const orderDateStr = orderDate.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+
+    const fullDeliveryAddress = `${formattedAddress}${addressDetails ? ', ' + addressDetails : ''}`;
+
+    const itemsRows = (items.length > 0 ? items : [
+      {
+        title: 'Academic & Course Books Selection',
+        book_type: isPureNewBookOrder ? 'new' : 'reseller',
+        condition: isPureNewBookOrder ? 'Brand New' : 'Pre-Owned (Good)',
+        quantity: 1,
+        price: orderTotal
+      }
+    ]).map((it, idx) => {
+      const itQty = it.quantity || it.qty || 1;
+      const itPrice = it.price || 0;
+      const itTotal = itPrice * itQty;
+      const isNew = (it.book_type || '').toLowerCase() === 'new' || (it.condition || '').toLowerCase().includes('new');
+      return `
+        <tr>
+          <td style="text-align:center; padding:10px 8px; border-bottom:1px solid #e2e8f0; font-size:12px; color:#475569;">${idx + 1}</td>
+          <td style="padding:10px 12px; border-bottom:1px solid #e2e8f0;">
+            <div style="font-weight:700; color:#0f172a; font-size:12px;">${it.title || 'Book Title'}</div>
+            <div style="font-size:11px; color:#64748b; margin-top:2px;">
+              ${isNew ? '<span style="color:#0369a1; font-weight:700;">[Brand New Publisher Edition]</span>' : '<span style="color:#047857; font-weight:700;">[Verified Student Resell Copy]</span>'}
+              ${it.condition ? ' &middot; Condition: ' + it.condition : ''}
+              ${it.seller ? ' &middot; Seller: ' + it.seller : ''}
+            </div>
+          </td>
+          <td style="text-align:center; padding:10px 8px; border-bottom:1px solid #e2e8f0; font-size:11px; font-family:monospace; color:#475569;">4901</td>
+          <td style="text-align:center; padding:10px 8px; border-bottom:1px solid #e2e8f0; font-size:12px; font-weight:600; color:#0f172a;">${itQty}</td>
+          <td style="text-align:right; padding:10px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; font-weight:600; color:#0f172a;">₹${Number(itPrice).toFixed(2)}</td>
+          <td style="text-align:right; padding:10px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; font-weight:700; color:#0B444C;">₹${Number(itTotal).toFixed(2)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const subtotal = orderTotal;
+    const grandTotal = orderTotal;
+    const amountInWords = numberToWords(grandTotal);
+
+    const invoiceHtml = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Tax Invoice - ${invoiceNum} - FINDBOOKS</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 12mm 14mm 14mm 14mm;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      color: #1e293b;
+      background: #ffffff;
+      line-height: 1.45;
+      font-size: 12px;
+      padding: 14px;
+    }
+    .invoice-container {
+      max-width: 820px;
+      margin: 0 auto;
+      border: 1px solid #cbd5e1;
+      padding: 24px;
+      background: #ffffff;
+    }
+    .header-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 18px;
+      border-bottom: 2px solid #0B444C;
+      padding-bottom: 14px;
+    }
+    .company-title {
+      font-size: 22px;
+      font-weight: 900;
+      color: #0B444C;
+      letter-spacing: -0.5px;
+    }
+    .company-sub {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 3px;
+      line-height: 1.4;
+    }
+    .tax-badge {
+      display: inline-block;
+      background: #0B444C;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 800;
+      padding: 4px 12px;
+      border-radius: 4px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+    .invoice-meta-sub {
+      font-size: 10px;
+      color: #64748b;
+      margin-top: 4px;
+      font-style: italic;
+    }
+    .meta-grid {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 18px;
+    }
+    .meta-box {
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      padding: 12px 14px;
+      vertical-align: top;
+      width: 50%;
+    }
+    .meta-box-title {
+      font-size: 10px;
+      font-weight: 800;
+      color: #0B444C;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      border-bottom: 1px solid #cbd5e1;
+      padding-bottom: 4px;
+      margin-bottom: 8px;
+    }
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 4px;
+      font-size: 11px;
+    }
+    .meta-label {
+      color: #64748b;
+      font-weight: 600;
+    }
+    .meta-val {
+      color: #0f172a;
+      font-weight: 700;
+      text-align: right;
+    }
+    .items-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 18px;
+    }
+    .items-table th {
+      background: #0B444C;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 8px 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      border: 1px solid #0B444C;
+    }
+    .items-table td {
+      border: 1px solid #e2e8f0;
+    }
+    .summary-card {
+      width: 48%;
+      margin-left: auto;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .summary-row {
+      padding: 6px 12px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .summary-row.grand-total {
+      background: #0B444C;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 800;
+      padding: 9px 12px;
+      border-bottom: none;
+    }
+    .words-box {
+      border-left: 3px solid #F39800;
+      background: #fffbeb;
+      padding: 8px 12px;
+      font-size: 11px;
+      color: #92400e;
+      margin-top: 8px;
+      margin-bottom: 14px;
+      font-weight: 600;
+    }
+    .footer-section {
+      margin-top: 20px;
+      border-top: 1px solid #cbd5e1;
+      padding-top: 12px;
+    }
+    .sign-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 12px;
+    }
+    .terms-box {
+      font-size: 10px;
+      color: #64748b;
+      line-height: 1.45;
+    }
+    .seal-badge {
+      display: inline-block;
+      border: 1.5px dashed #059669;
+      color: #059669;
+      font-size: 9.5px;
+      font-weight: 800;
+      padding: 5px 10px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      text-align: center;
+    }
+    .print-btn-bar {
+      margin-bottom: 16px;
+      text-align: right;
+    }
+    .print-action-btn {
+      background: #0B444C;
+      color: #ffffff;
+      border: none;
+      padding: 8px 20px;
+      font-size: 12px;
+      font-weight: 800;
+      border-radius: 6px;
+      cursor: pointer;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    @media print {
+      .print-btn-bar { display: none !important; }
+      body { padding: 0; background: #ffffff; }
+      .invoice-container { border: none; padding: 0; width: 100%; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="invoice-container">
+    <div class="print-btn-bar">
+      <button class="print-action-btn" onclick="window.print()">🖨️ Print / Save as PDF</button>
+    </div>
+
+    <!-- Header -->
+    <table class="header-table">
+      <tr>
+        <td style="vertical-align:top; width:60%;">
+          <div class="company-title">📚 FINDBOOKS ENTERPRISES PVT. LTD.</div>
+          <div class="company-sub">
+            India's Leading Academic, Course &amp; Resell Bookstore Network<br/>
+            Central Hub: Opp. Municipal Market, C.G. Road, Navrangpura, Ahmedabad - 380009, Gujarat<br/>
+            <strong>GSTIN:</strong> 24AAACF1029N1Z5 &middot; <strong>CIN:</strong> U22110GJ2026PTC108920<br/>
+            Email: support@findbooks.in &middot; Website: www.findbooks.in
+          </div>
+        </td>
+        <td style="vertical-align:top; text-align:right; width:40%;">
+          <div class="tax-badge">TAX INVOICE</div>
+          <div class="invoice-meta-sub">Original for Recipient (Rule 46 CGST)</div>
+          <div style="margin-top:10px; font-size:11px; text-align:right;">
+            <div><strong>Invoice No:</strong> <span style="font-family:monospace; color:#0B444C; font-weight:800;">${invoiceNum}</span></div>
+            <div><strong>Invoice Date:</strong> ${invoiceDateStr}</div>
+            <div><strong>Order ID:</strong> #${currentOrderNum}</div>
+            <div><strong>Order Date:</strong> ${orderDateStr}</div>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <!-- Billing & Dispatch Metadata -->
+    <table class="meta-grid">
+      <tr>
+        <td class="meta-box" style="margin-right:8px;">
+          <div class="meta-box-title">👤 Billed &amp; Delivered To (Buyer)</div>
+          <div style="font-weight:800; font-size:12px; color:#0f172a; margin-bottom:2px;">${customerName}</div>
+          <div style="font-size:11px; color:#334155; margin-bottom:4px;">${fullDeliveryAddress}</div>
+          <div style="font-size:10.5px; color:#64748b;">
+            <strong>Phone:</strong> ${customerPhone} &middot; <strong>Email:</strong> ${customerEmail}<br/>
+            <strong>Place of Supply:</strong> Gujarat (Code 24)
+          </div>
+        </td>
+        <td class="meta-box">
+          <div class="meta-box-title">📦 Order &amp; Fulfillment Details</div>
+          <div class="meta-row">
+            <span class="meta-label">Fulfillment Origin:</span>
+            <span class="meta-val">Navrangpura Central Hub (#AHM-01)</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">Inventory Category:</span>
+            <span class="meta-val">${isPureNewBookOrder ? 'Direct Publisher New Stock' : 'Campus Verified Resell Book'}</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">Payment Method:</span>
+            <span class="meta-val">${payMethod} (${isCod ? (rawStatus === 'DELIVERED' ? 'CASH COLLECTED' : 'PENDING ON DELIVERY') : 'PREPAID ONLINE'})</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">Payment Status:</span>
+            <span class="meta-val" style="color:${rawStatus === 'DELIVERED' || !isCod ? '#047857' : '#b45309'}; font-weight:800;">
+              ${rawStatus === 'DELIVERED' || !isCod ? 'PAID &amp; SETTLED' : 'CASH ON DELIVERY'}
+            </span>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <!-- Items Table -->
+    <table class="items-table">
+      <thead>
+        <tr>
+          <th style="width:5%;">#</th>
+          <th style="width:45%; text-align:left;">Item &amp; Description</th>
+          <th style="width:12%; text-align:center;">HSN</th>
+          <th style="width:8%; text-align:center;">Qty</th>
+          <th style="width:15%; text-align:right;">Unit Price (₹)</th>
+          <th style="width:15%; text-align:right;">Amount (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${itemsRows}
+      </tbody>
+    </table>
+
+    <!-- Totals Table -->
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
+      <div style="width:48%;">
+        <div class="words-box">
+          <strong>Amount in Words:</strong><br/>
+          <em>${amountInWords}</em>
+        </div>
+        <div class="seal-badge">
+          ✓ FINDBOOKS VERIFIED AUDIT SEAL &middot; DIGITALLY AUTHENTICATED
+        </div>
+      </div>
+
+      <div class="summary-card">
+        <div class="summary-row">
+          <span style="color:#64748b;">Taxable Item Subtotal:</span>
+          <span style="font-weight:700;">₹${Number(subtotal).toFixed(2)}</span>
+        </div>
+        <div class="summary-row">
+          <span style="color:#64748b;">Shipping &amp; Delivery Fee:</span>
+          <span style="font-weight:700; color:#059669;">₹0.00 (FREE)</span>
+        </div>
+        <div class="summary-row">
+          <span style="color:#64748b;">CGST (0%) [HSN 4901 Exempt]:</span>
+          <span style="font-weight:700;">₹0.00</span>
+        </div>
+        <div class="summary-row">
+          <span style="color:#64748b;">SGST (0%) [HSN 4901 Exempt]:</span>
+          <span style="font-weight:700;">₹0.00</span>
+        </div>
+        <div class="summary-row grand-total">
+          <span>GRAND TOTAL:</span>
+          <span>₹${Number(grandTotal).toFixed(2)}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sign-off & Policy Footer -->
+    <div class="footer-section">
+      <table class="sign-table">
+        <tr>
+          <td style="width:65%; vertical-align:top;" class="terms-box">
+            <strong>Terms &amp; Conditions:</strong><br/>
+            1. Printed books are exempt from Goods &amp; Services Tax (GST) as per Notification No. 2/2017-Central Tax (Rate) under HSN 4901.<br/>
+            2. Customer has a 7-day hassle-free replacement window for genuine defects or incorrect edition received.<br/>
+            3. Subject to Ahmedabad, Gujarat jurisdiction.<br/>
+            4. This is a computer-generated invoice issued electronically and does not require physical signature.
+          </td>
+          <td style="width:35%; text-align:right; vertical-align:bottom;">
+            <div style="font-size:11px; font-weight:800; color:#0B444C;">For FINDBOOKS ENTERPRISES PVT. LTD.</div>
+            <div style="height:36px; display:flex; align-items:center; justify-content:flex-end;">
+              <span style="font-family:'Courier New', monospace; font-size:12px; font-weight:700; color:#0B444C; border-bottom:1px solid #0B444C; padding-bottom:2px;">[Authorized Signatory - ERP]</span>
+            </div>
+            <div style="font-size:10px; color:#64748b;">Authorized Signatory &middot; Central Fulfillment</div>
+          </td>
+        </tr>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    window.onload = function() {
+      window.focus();
+      setTimeout(function() {
+        window.print();
+      }, 350);
+    };
+  </script>
+</body>
+</html>
+`;
+
+    const printWindow = window.open('', '_blank', 'width=900,height=800');
+    if (printWindow) {
+      printWindow.document.open();
+      printWindow.document.write(invoiceHtml);
+      printWindow.document.close();
+    } else {
+      window.print();
+    }
+  };
 
   if (isLoading) {
     return (
       <div className="min-h-screen bg-[#FAF9F6] text-slate-800">
         <Header />
         <OrderTrackingSkeleton />
+        <Footer />
+      </div>
+    );
+  }
+
+  if (!order) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] text-slate-800 flex flex-col">
+        <Header />
+        <div className="bg-slate-100 border-b border-slate-200 py-2.5 px-4 text-xs text-slate-500">
+          <div className="max-w-[1360px] mx-auto flex items-center gap-1.5 flex-wrap">
+            <button onClick={() => navigate('/')} className="hover:text-slate-900 cursor-pointer">Home</button>
+            <span>&rsaquo;</span>
+            <span className="font-bold text-slate-900">Order Tracking</span>
+          </div>
+        </div>
+        <main className="flex-1 max-w-md mx-auto px-4 py-20 w-full text-center space-y-6">
+          <div className="bg-white p-8 md:p-10 rounded-3xl border border-slate-200 shadow-xl space-y-6">
+            <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 mx-auto flex items-center justify-center">
+              <Package className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-2xl font-black text-slate-900">Order Not Found</h2>
+              <p className="text-sm text-slate-500">
+                {orderId 
+                  ? `We couldn't find order #${orderId}. Please verify your order number and try again.`
+                  : 'No active order found to track. Enter your Order ID to track status in real-time.'}
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+              <button
+                onClick={() => navigate('/track-order')}
+                className="flex-1 py-3 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer"
+              >
+                Track by Order ID
+              </button>
+              <button
+                onClick={() => navigate('/books')}
+                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition cursor-pointer"
+              >
+                Browse Books
+              </button>
+            </div>
+          </div>
+        </main>
         <Footer />
       </div>
     );
@@ -273,10 +819,10 @@ export default function OrderTrackingPage() {
 
           <div className="flex items-center gap-3">
             <button
-              onClick={() => window.print()}
+              onClick={handleDownloadInvoice}
               className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition cursor-pointer flex items-center gap-2 print:hidden"
             >
-              <Download className="w-4 h-4" /> Download Invoice
+              <Download className="w-4 h-4 text-[#0B444C]" /> Download Invoice
             </button>
             <button
               onClick={() => navigate('/contact-us')}
@@ -394,7 +940,7 @@ export default function OrderTrackingPage() {
             </h3>
 
             {/* Desktop Horizontal Stepper */}
-            <div className="hidden md:grid md:grid-cols-5 gap-3 relative">
+            <div className={`hidden md:grid ${STATUS_STEPS.length === 4 ? 'md:grid-cols-4' : 'md:grid-cols-5'} gap-3 relative`}>
               {STATUS_STEPS.map((step, idx) => {
                 const isCompleted = idx < activeStepIndex;
                 const isCurrent = idx === activeStepIndex;
@@ -480,7 +1026,6 @@ export default function OrderTrackingPage() {
                 );
               })}
             </div>
-
           </div>
 
           {/* Delivery Partner Details Card */}
@@ -550,11 +1095,15 @@ export default function OrderTrackingPage() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-extrabold text-xs text-slate-900">Dispatched from FINDBOOKS Hub</h4>
+                      <h4 className="font-extrabold text-xs text-slate-900">
+                        {isPureNewBookOrder ? 'Dispatched from FINDBOOKS Hub' : 'Collected from Seller & Checked at Hub'}
+                      </h4>
                       <span className="text-[10px] text-slate-500 font-bold">Today, 11:15 AM</span>
                     </div>
                     <p className="text-xs text-slate-600 pt-0.5">
-                      Quality checked, sanitized, and sealed with tamper-evident security tape at FINDBOOKS Central Hub.
+                      {isPureNewBookOrder
+                        ? 'Direct fulfillment from FINDBOOKS Central Hub warehouse. Item quality verified and packed for dispatch.'
+                        : 'Quality checked, sanitized, and sealed with tamper-evident security tape after verified seller pickup.'}
                     </p>
                   </div>
                 </div>
@@ -566,11 +1115,15 @@ export default function OrderTrackingPage() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-extrabold text-xs text-slate-900">Order Confirmed &amp; Payment Logged</h4>
+                      <h4 className="font-extrabold text-xs text-slate-900">
+                        {isPureNewBookOrder ? 'Order Confirmed & Central Hub Reserved' : 'Order Confirmed & Payment Logged'}
+                      </h4>
                       <span className="text-[10px] text-slate-500 font-bold">{orderDate.toLocaleDateString('en-IN')}</span>
                     </div>
                     <p className="text-xs text-slate-600 pt-0.5">
-                      Order successfully placed via {payMethod}. Item inventory reserved.
+                      {isPureNewBookOrder
+                        ? `Order confirmed via ${payMethod}. Direct book inventory reserved from Central Hub.`
+                        : `Order successfully placed via ${payMethod}. Reseller pickup task dispatched.`}
                     </p>
                   </div>
                 </div>

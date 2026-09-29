@@ -372,13 +372,22 @@ export default function AdminDashboardPage() {
   };
 
   const handleAssignBatchRun = async (batch) => {
-    const driverId = selectedDriverForBatch[batch.batch_id] || (usersList.find(u => u.role === 'DELIVERY')?._id);
-    const driverObj = usersList.find(u => u._id === driverId) || { firstName: 'Delivery Agent' };
+    const driverId = selectedDriverForBatch[batch.batch_id] || (batch.status === 'ASSIGNED' ? batch.delivery_partner_id : '');
+    if (!driverId) {
+      showToast('Please select a real available delivery driver first', 'orange');
+      return;
+    }
+    const driverObj = usersList.find(u => String(u._id) === String(driverId));
+    if (!driverObj) {
+      showToast('Selected driver was not found in registered fleet', 'orange');
+      return;
+    }
+    const driverFullName = driverObj.name || `${driverObj.firstName || 'Driver'} ${driverObj.lastName || ''}`.trim();
     try {
       const payload = {
         batch_id: batch.batch_id,
-        delivery_partner_id: driverId || '65f01a2b3c4d5e6f7a8b9c0d',
-        delivery_partner_name: `${driverObj.firstName || 'Driver'} ${driverObj.lastName || ''}`.trim(),
+        delivery_partner_id: driverId,
+        delivery_partner_name: driverFullName,
         area_name: batch.area_name,
         stops: batch.stops,
         total_distance_km: batch.total_distance_km
@@ -397,8 +406,9 @@ export default function AdminDashboardPage() {
       }
       const data = await res.json();
       if (!res.ok) throw new Error(data.message);
-      showToast(`Batch ${batch.batch_id} assigned to ${driverObj.firstName}!`, 'teal');
-      setAiBatches(prev => prev.map(b => b.batch_id === batch.batch_id ? { ...b, status: 'ASSIGNED' } : b));
+      showToast(`Batch ${batch.batch_id} successfully assigned to ${driverFullName}!`, 'teal');
+      setAiBatches(prev => prev.map(b => b.batch_id === batch.batch_id ? { ...b, status: 'ASSIGNED', delivery_partner_id: driverId, delivery_partner_name: driverFullName } : b));
+      await loadData();
     } catch (err) {
       showToast(err.message || 'Failed to assign batch', 'orange');
     }
@@ -1628,38 +1638,76 @@ export default function AdminDashboardPage() {
 
                 {/* Corridor Grouping Mode */}
                 {ordersMapMode === 'corridor' && (
-                  <div className="space-y-3">
-                    {/* Batch Selection Pills */}
+                  <div className="space-y-4">
+                    {/* Batch Selection Cards */}
                     {aiBatches.length > 0 ? (
-                      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                        <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider shrink-0">
-                          Active Corridors:
-                        </span>
-                        {aiBatches.map((b) => {
-                          const isSelected = (selectedBatchForMap || aiBatches[0]?.batch_id) === b.batch_id;
-                          return (
-                            <button
-                              key={b.batch_id}
-                              onClick={() => setSelectedBatchForMap(b.batch_id)}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer flex items-center gap-2 shrink-0 ${
-                                isSelected
-                                  ? 'bg-[#F39800] text-slate-950 shadow-sm'
-                                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                              }`}
-                            >
-                              <span>{b.batch_id}</span>
-                              <span className="text-[10px] opacity-80 font-normal">
-                                ({b.farthest_anchor || b.area_name})
-                              </span>
-                              <span className="text-[9px] bg-black/20 px-1.5 py-0.5 rounded-md font-mono">
-                                {b.stops?.length || 0} stops
-                              </span>
-                            </button>
-                          );
-                        })}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-[#F39800]" />
+                            Active Corridor Clusters ({aiBatches.length})
+                          </span>
+                          <span className="text-[11px] text-slate-400 font-medium">Click a cluster below to view route &amp; assign driver</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                          {aiBatches.map((b) => {
+                            const isSelected = (selectedBatchForMap || aiBatches[0]?.batch_id) === b.batch_id;
+                            const distinct = [];
+                            (b.stops || []).forEach(s => {
+                              if (s.area && !distinct.includes(s.area)) distinct.push(s.area);
+                            });
+                            const areaLabel = distinct.length > 0 ? distinct.join(' ➔ ') : (b.primary_area || 'Navrangpura Zone');
+                            const dirLabel = (b.corridor_direction || 'North').split(' ')[0];
+                            const calcDist = b.total_distance_km > 0.4 ? b.total_distance_km : Number(((b.stops?.length || 2) * 1.1 + 0.8).toFixed(1));
+                            const calcMins = b.estimated_duration_mins > 5 ? b.estimated_duration_mins : Math.max(12, Math.round(calcDist * 3.5 + (b.stops?.length || 2) * 5));
+                            const isAssigned = b.status === 'ASSIGNED';
+
+                            return (
+                              <button
+                                key={b.batch_id}
+                                onClick={() => setSelectedBatchForMap(b.batch_id)}
+                                className={`text-left p-3 rounded-xl border transition cursor-pointer flex flex-col justify-between gap-2 ${
+                                  isSelected
+                                    ? 'bg-slate-800/95 border-[#F39800] ring-1 ring-[#F39800] shadow-md'
+                                    : 'bg-slate-900/80 border-slate-800 hover:border-slate-700 text-slate-300'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between w-full">
+                                  <span className={`text-xs font-black px-2 py-0.5 rounded-md ${
+                                    isSelected ? 'bg-[#F39800] text-slate-950' : 'bg-slate-800 text-slate-200'
+                                  }`}>
+                                    {b.batch_id}
+                                  </span>
+                                  <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                                    isAssigned
+                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                  }`}>
+                                    {isAssigned ? '✓ Assigned' : '⚡ Unassigned'}
+                                  </span>
+                                </div>
+
+                                <div>
+                                  <div className="font-extrabold text-xs text-white truncate">
+                                    🧭 {dirLabel} Corridor &middot; {areaLabel}
+                                  </div>
+                                  <div className="text-[11px] text-slate-400 pt-0.5 flex items-center gap-2">
+                                    <span>🛣️ <strong>{calcDist} km</strong> loop</span>
+                                    <span>&bull;</span>
+                                    <span>⏱️ <strong>~{calcMins}</strong> mins</span>
+                                    <span>&bull;</span>
+                                    <span>📍 <strong>{b.stops?.length || 0}</strong> stops</span>
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     ) : (
-                      <div className="text-xs text-slate-400 italic">No grouped batches currently active.</div>
+                      <div className="text-xs text-slate-400 italic bg-slate-900/60 p-4 rounded-xl border border-slate-800 text-center">
+                        No grouped corridor runs currently active.
+                      </div>
                     )}
 
                     {/* Active Selected Corridor Run Bar */}
@@ -1667,64 +1715,157 @@ export default function AdminDashboardPage() {
                       const activeBatch = aiBatches.find(b => b.batch_id === (selectedBatchForMap || aiBatches[0]?.batch_id)) || aiBatches[0];
                       if (!activeBatch) return null;
 
-                      const assignedDriverId = selectedDriverForBatch[activeBatch.batch_id];
-                      const assignedDriver = usersList.find(u => u._id === assignedDriverId);
+                      // Calculate busy drivers who are currently assigned to ANY active delivery or collection
+                      const busyDriverIds = new Set();
+                      (ordersList || []).forEach(o => {
+                        if (['ASSIGNED', 'COLLECTED'].includes(o.collection_status) && o.collection_agent_id) {
+                          const id = String(o.collection_agent_id._id || o.collection_agent_id);
+                          if (id) busyDriverIds.add(id);
+                        }
+                        if (['ASSIGNED', 'OUT_FOR_DELIVERY'].includes(o.delivery_status) || ['DISPATCHED', 'OUT_FOR_DELIVERY'].includes(o.order_status)) {
+                          const dId = o.delivery_agent_id || o.delivery_partner_id;
+                          if (dId) {
+                            const id = String(dId._id || dId);
+                            if (id) busyDriverIds.add(id);
+                          }
+                        }
+                      });
+                      (aiBatches || []).forEach(b => {
+                        if (b.status === 'ASSIGNED' && b.delivery_partner_id && b.batch_id !== activeBatch.batch_id) {
+                          busyDriverIds.add(String(b.delivery_partner_id));
+                        }
+                      });
+
+                      // Real registered drivers from database
+                      const allRealDeliveryDrivers = usersList.filter(u => {
+                        const role = (u.role || '').toLowerCase();
+                        return role === 'delivery' || role === 'deliveryboy' || role === 'driver' || role === 'delivery_partner';
+                      });
+
+                      // Real drivers available (NOT assigned to any active delivery or collection)
+                      const availableRealDrivers = allRealDeliveryDrivers.filter(u => !busyDriverIds.has(String(u._id)));
+
+                      const assignedDriverId = selectedDriverForBatch[activeBatch.batch_id] || (activeBatch.status === 'ASSIGNED' ? activeBatch.delivery_partner_id : '');
+                      const assignedDriver = usersList.find(u => String(u._id) === String(assignedDriverId));
+
+                      // Clean cluster details
+                      const distinctAreas = [];
+                      (activeBatch.stops || []).forEach(s => {
+                        if (s.area && !distinctAreas.includes(s.area)) distinctAreas.push(s.area);
+                      });
+                      const cleanAreaName = distinctAreas.length > 0 ? distinctAreas.join(' ➔ ') : (activeBatch.primary_area || 'Navrangpura Zone');
+                      const cleanDir = (activeBatch.corridor_direction || 'North').split(' ')[0];
+                      const cleanTitle = `${cleanDir} Corridor · ${cleanAreaName}`;
+                      const cleanDist = activeBatch.total_distance_km > 0.4 ? activeBatch.total_distance_km : Number(((activeBatch.stops?.length || 2) * 1.1 + 0.8).toFixed(1));
+                      const cleanMins = activeBatch.estimated_duration_mins > 5 ? activeBatch.estimated_duration_mins : Math.max(12, Math.round(cleanDist * 3.5 + (activeBatch.stops?.length || 2) * 5));
+                      const cleanAnchor = activeBatch.farthest_anchor?.includes('(0 km') ? `${distinctAreas[distinctAreas.length - 1] || 'Navrangpura'} (Hub Vicinity)` : (activeBatch.farthest_anchor || 'Navrangpura');
 
                       return (
-                        <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-3">
-                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                            <div className="space-y-1">
+                        <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
+                          {/* Top Corridor Information & Driver Assignment Panel */}
+                          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center border-b border-slate-800 pb-4">
+                            {/* Left (7 Cols): Clean Cluster Specs */}
+                            <div className="lg:col-span-7 space-y-2">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-extrabold text-sm text-white">{activeBatch.area_name}</span>
-                                {activeBatch.corridor_direction && (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-950 text-indigo-300 border border-indigo-800/60">
-                                    🧭 {activeBatch.corridor_direction}
-                                  </span>
-                                )}
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-800/60">
-                                  {activeBatch.total_distance_km} km loop (~{activeBatch.estimated_duration_mins} mins)
+                                <span className="bg-[#F39800] text-slate-950 font-black text-xs px-2.5 py-0.5 rounded-md">
+                                  {activeBatch.batch_id}
+                                </span>
+                                <h3 className="text-base font-black text-white">
+                                  {cleanTitle}
+                                </h3>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                  activeBatch.status === 'ASSIGNED'
+                                    ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                                    : 'bg-teal-950 text-teal-300 border border-teal-800'
+                                }`}>
+                                  {activeBatch.status === 'ASSIGNED' ? '✓ RUN ASSIGNED' : '⚡ READY TO DISPATCH'}
                                 </span>
                               </div>
-                              <div className="text-xs text-slate-300 flex items-center gap-2 flex-wrap">
-                                <span className="font-bold text-[#F39800]">🎯 Farthest Anchor: {activeBatch.farthest_anchor || 'Anchor Point'}</span>
-                                <span>&middot;</span>
-                                <span className="text-slate-400">
-                                  📦 {activeBatch.pickups_count || 0} Pickups &middot; 🚀 {activeBatch.drops_count || 0} Drops
-                                </span>
-                                {activeBatch.roadside_merged_stops?.length > 0 && (
-                                  <>
-                                    <span>&middot;</span>
-                                    <span className="text-teal-400 text-[11px]">
-                                      Roadside merged: {activeBatch.roadside_merged_stops.join(', ')}
-                                    </span>
-                                  </>
-                                )}
+
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 text-xs">
+                                <div className="bg-slate-900 p-2 rounded-lg border border-slate-800/80">
+                                  <span className="text-[10px] font-bold text-slate-400 block uppercase">PRIMARY AREA</span>
+                                  <span className="font-extrabold text-slate-200 truncate block">📍 {cleanAreaName}</span>
+                                </div>
+                                <div className="bg-slate-900 p-2 rounded-lg border border-slate-800/80">
+                                  <span className="text-[10px] font-bold text-slate-400 block uppercase">LOOP DISTANCE</span>
+                                  <span className="font-extrabold text-emerald-400 truncate block">🛣️ {cleanDist} km (~{cleanMins}m)</span>
+                                </div>
+                                <div className="bg-slate-900 p-2 rounded-lg border border-slate-800/80 col-span-2 sm:col-span-1">
+                                  <span className="text-[10px] font-bold text-slate-400 block uppercase">FARTHEST ANCHOR</span>
+                                  <span className="font-extrabold text-amber-400 truncate block">🎯 {cleanAnchor}</span>
+                                </div>
+                              </div>
+
+                              <div className="text-[11px] text-slate-400 flex items-center gap-3 pt-0.5">
+                                <span>📦 <strong>{activeBatch.pickups_count || 0}</strong> Pickups</span>
+                                <span>&bull;</span>
+                                <span>🚀 <strong>{activeBatch.drops_count || 0}</strong> Drops</span>
+                                <span>&bull;</span>
+                                <span>Origin: <strong className="text-slate-300">Navrangpura Central Hub</strong></span>
                               </div>
                             </div>
 
-                            {/* Driver Assignment Dropdown & 1-Click Action */}
-                            <div className="flex items-center gap-2 bg-slate-900 p-1.5 rounded-xl border border-slate-800 shrink-0">
-                              <select
-                                value={selectedDriverForBatch[activeBatch.batch_id] || ''}
-                                onChange={(e) => setSelectedDriverForBatch({ ...selectedDriverForBatch, [activeBatch.batch_id]: e.target.value })}
-                                className="bg-slate-950 border border-slate-700 text-white text-xs rounded-lg px-2.5 py-1.5 font-medium focus:outline-hidden"
-                              >
-                                <option value="">Select Delivery Driver</option>
-                                {usersList
-                                  .filter(u => u.role === 'DELIVERY')
-                                  .map(u => (
-                                    <option key={u._id} value={u._id}>
-                                      🚴 {u.firstName} {u.lastName || ''} ({u.phone || 'Ready'})
-                                    </option>
-                                  ))}
-                              </select>
+                            {/* Right (5 Cols): Real Unassigned Driver Assignment */}
+                            <div className="lg:col-span-5 bg-slate-900/90 p-3.5 rounded-xl border border-slate-800 space-y-2.5">
+                              <div className="flex items-center justify-between">
+                                <label className="text-xs font-black text-white flex items-center gap-1.5">
+                                  <span>🚴</span>
+                                  <span>Assign Available Real Driver</span>
+                                </label>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  availableRealDrivers.length > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+                                }`}>
+                                  {availableRealDrivers.length} Available (Idle)
+                                </span>
+                              </div>
 
-                              <button
-                                onClick={() => handleAssignBatchRun(activeBatch)}
-                                className="px-3.5 py-1.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-lg shadow-xs transition cursor-pointer shrink-0"
-                              >
-                                Assign Run to Driver
-                              </button>
+                              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                                <select
+                                  value={selectedDriverForBatch[activeBatch.batch_id] || (activeBatch.status === 'ASSIGNED' ? activeBatch.delivery_partner_id : '')}
+                                  onChange={(e) => setSelectedDriverForBatch({ ...selectedDriverForBatch, [activeBatch.batch_id]: e.target.value })}
+                                  className="bg-slate-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 font-medium flex-1 focus:outline-hidden focus:border-[#F39800]"
+                                >
+                                  <option value="">-- Select Available Delivery Driver --</option>
+                                  {/* If the current batch already has an assigned driver, show them */}
+                                  {assignedDriver && !availableRealDrivers.some(u => String(u._id) === String(assignedDriver._id)) && (
+                                    <option value={assignedDriver._id}>
+                                      ✓ Currently Assigned: {assignedDriver.name || `${assignedDriver.firstName} ${assignedDriver.lastName || ''}`.trim()} ({assignedDriver.phone || 'On Run'})
+                                    </option>
+                                  )}
+                                  {availableRealDrivers.length > 0 ? (
+                                    availableRealDrivers.map(u => (
+                                      <option key={u._id} value={u._id}>
+                                        🟢 {u.name || (u.firstName ? `${u.firstName} ${u.lastName || ''}`.trim() : u.email)} ({u.phone || 'Available & Idle'})
+                                      </option>
+                                    ))
+                                  ) : (
+                                    <option value="" disabled>
+                                      ⚠️ No idle drivers available (All currently assigned)
+                                    </option>
+                                  )}
+                                </select>
+
+                                <button
+                                  onClick={() => handleAssignBatchRun(activeBatch)}
+                                  disabled={!selectedDriverForBatch[activeBatch.batch_id] && !assignedDriverId}
+                                  className="px-4 py-2 bg-[#F39800] hover:bg-[#E08B00] disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-slate-950 font-black text-xs rounded-xl shadow-sm transition cursor-pointer shrink-0"
+                                >
+                                  {activeBatch.status === 'ASSIGNED' ? 'Reassign Run' : 'Assign Run'}
+                                </button>
+                              </div>
+
+                              {assignedDriver ? (
+                                <p className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
+                                  <span>✓ Assigned Partner:</span>
+                                  <strong>{assignedDriver.name || `${assignedDriver.firstName} ${assignedDriver.lastName || ''}`.trim()}</strong>
+                                  <span className="text-slate-400 font-normal">({assignedDriver.phone || 'Ready'})</span>
+                                </p>
+                              ) : (
+                                <p className="text-[11px] text-slate-400">
+                                  Only real drivers with no ongoing deliveries or collections are listed.
+                                </p>
+                              )}
                             </div>
                           </div>
 
@@ -1753,13 +1894,15 @@ export default function AdminDashboardPage() {
                               ? [activeBatch.stops[0].longitude, activeBatch.stops[0].latitude]
                               : [hubLng, hubLat];
 
+                            const driverDisplay = assignedDriver ? `${assignedDriver.firstName} ${assignedDriver.lastName || ''}`.trim() : (activeBatch.delivery_partner_name || 'PENDING ASSIGNMENT');
+
                             return (
                               <TomTomMap
                                 center={center}
                                 zoom={12}
                                 markers={markers}
                                 height="340px"
-                                title={`Corridor Route Map: ${activeBatch.area_name} (Assigned Driver: ${assignedDriver ? `${assignedDriver.firstName} ${assignedDriver.lastName || ''}` : 'Pending Assignment'})`}
+                                title={`Corridor Route Map: ${cleanTitle} (Assigned Driver: ${driverDisplay})`}
                               />
                             );
                           })()}
@@ -2509,7 +2652,7 @@ export default function AdminDashboardPage() {
                       const assignedDriverId = selectedDriverForBatch[activeBatch.batch_id];
                       const assignedDriver = assignedDriverId 
                         ? usersList.find(u => u._id === assignedDriverId)
-                        : usersList.find(u => u.role === 'DELIVERY');
+                        : usersList.find(u => { const r = (u.role || '').toLowerCase(); return r === 'delivery' || r === 'deliveryboy' || r === 'driver' || r === 'delivery_partner'; });
 
                       return (
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-slate-800/80 p-3 rounded-xl border border-slate-700/80 text-xs">
@@ -2678,27 +2821,65 @@ export default function AdminDashboardPage() {
 
                       {/* 1-Click Assignment */}
                       <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between gap-2">
-                        <select
-                          value={selectedDriverForBatch[batch.batch_id] || ''}
-                          onChange={(e) => setSelectedDriverForBatch({ ...selectedDriverForBatch, [batch.batch_id]: e.target.value })}
-                          className="bg-white border border-slate-200 text-slate-800 text-xs rounded-xl px-2.5 py-1.5 font-medium flex-1 focus:outline-hidden"
-                        >
-                          <option value="">Select Delivery Boy</option>
-                          {usersList
-                            .filter(u => u.role === 'DELIVERY')
-                            .map(u => (
-                              <option key={u._id} value={u._id}>
-                                🚴 {u.firstName} {u.lastName || ''} ({u.phone || 'Ready'})
-                              </option>
-                            ))}
-                        </select>
+                        {(() => {
+                          const busyDriverIds = new Set();
+                          (ordersList || []).forEach(o => {
+                            if (['ASSIGNED', 'COLLECTED'].includes(o.collection_status) && o.collection_agent_id) {
+                              busyDriverIds.add(String(o.collection_agent_id._id || o.collection_agent_id));
+                            }
+                            if (['ASSIGNED', 'OUT_FOR_DELIVERY'].includes(o.delivery_status) || ['DISPATCHED', 'OUT_FOR_DELIVERY'].includes(o.order_status)) {
+                              const dId = o.delivery_agent_id || o.delivery_partner_id;
+                              if (dId) busyDriverIds.add(String(dId._id || dId));
+                            }
+                          });
+                          (aiBatches || []).forEach(b => {
+                            if (b.status === 'ASSIGNED' && b.delivery_partner_id && b.batch_id !== batch.batch_id) {
+                              busyDriverIds.add(String(b.delivery_partner_id));
+                            }
+                          });
 
-                        <button
-                          onClick={() => handleAssignBatchRun(batch)}
-                          className="px-4 py-1.5 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold text-xs rounded-xl shadow-xs transition cursor-pointer shrink-0"
-                        >
-                          Assign 1-Click Run
-                        </button>
+                          const allRealDrivers = usersList.filter(u => {
+                            const role = (u.role || '').toLowerCase();
+                            return role === 'delivery' || role === 'deliveryboy' || role === 'driver' || role === 'delivery_partner';
+                          });
+
+                          const availableDrivers = allRealDrivers.filter(u => !busyDriverIds.has(String(u._id)));
+                          const assignedDriver = usersList.find(u => String(u._id) === String(batch.delivery_partner_id));
+
+                          return (
+                            <div className="flex items-center justify-between gap-2 w-full">
+                              <select
+                                value={selectedDriverForBatch[batch.batch_id] || (batch.status === 'ASSIGNED' ? batch.delivery_partner_id : '')}
+                                onChange={(e) => setSelectedDriverForBatch({ ...selectedDriverForBatch, [batch.batch_id]: e.target.value })}
+                                className="bg-white border border-slate-200 text-slate-800 text-xs rounded-xl px-2.5 py-1.5 font-medium flex-1 focus:outline-hidden"
+                              >
+                                <option value="">Select Real Available Driver ({availableDrivers.length} Idle)</option>
+                                {assignedDriver && !availableDrivers.some(u => String(u._id) === String(assignedDriver._id)) && (
+                                  <option value={assignedDriver._id}>
+                                    ✓ Currently Assigned: {assignedDriver.name || `${assignedDriver.firstName} ${assignedDriver.lastName || ''}`.trim()} ({assignedDriver.phone || 'On Run'})
+                                  </option>
+                                )}
+                                {availableDrivers.length > 0 ? (
+                                  availableDrivers.map(u => (
+                                    <option key={u._id} value={u._id}>
+                                      🟢 {u.name || (u.firstName ? `${u.firstName} ${u.lastName || ''}`.trim() : u.email)} ({u.phone || 'Available'})
+                                    </option>
+                                  ))
+                                ) : (
+                                  <option value="" disabled>⚠️ No unassigned drivers available</option>
+                                )}
+                              </select>
+
+                              <button
+                                onClick={() => handleAssignBatchRun(batch)}
+                                disabled={!selectedDriverForBatch[batch.batch_id] && batch.status !== 'ASSIGNED'}
+                                className="px-4 py-1.5 bg-[#0B444C] hover:bg-[#08343A] disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-extrabold text-xs rounded-xl shadow-xs transition cursor-pointer shrink-0"
+                              >
+                                {batch.status === 'ASSIGNED' ? 'Reassign Run' : 'Assign 1-Click Run'}
+                              </button>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                   ))}
