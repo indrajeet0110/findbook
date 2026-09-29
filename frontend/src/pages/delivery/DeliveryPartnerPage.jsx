@@ -628,7 +628,7 @@ export default function DeliveryPartnerPage() {
                 }`}
               >
                 <Package className="w-3.5 h-3.5" />
-                <span>📦 Reseller Pickups ({deliveryTasks.filter(t => t.stage === 'PICKUP' || t.order_status === 'PLACED' || t.order_status === 'CONFIRMED').length})</span>
+                <span>📦 Reseller Pickups ({deliveryTasks.filter(t => t.stage === 'PICKUP').length})</span>
               </button>
               <button
                 type="button"
@@ -640,7 +640,7 @@ export default function DeliveryPartnerPage() {
                 }`}
               >
                 <Truck className="w-3.5 h-3.5" />
-                <span>🚚 Customer Deliveries ({deliveryTasks.filter(t => t.stage === 'DELIVERY' && t.order_status !== 'PLACED' && t.order_status !== 'CONFIRMED').length})</span>
+                <span>🚚 Customer Deliveries ({deliveryTasks.filter(t => t.stage === 'DELIVERY').length})</span>
               </button>
             </div>
 
@@ -654,9 +654,8 @@ export default function DeliveryPartnerPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {deliveryTasks
                   .filter(t => {
-                    const isPickupStage = t.stage === 'PICKUP' || t.order_status === 'PLACED' || t.order_status === 'CONFIRMED';
-                    if (stageFilter === 'PICKUP' && !isPickupStage) return false;
-                    if (stageFilter === 'DELIVERY' && isPickupStage) return false;
+                    if (stageFilter === 'PICKUP' && t.stage !== 'PICKUP') return false;
+                    if (stageFilter === 'DELIVERY' && t.stage !== 'DELIVERY') return false;
                     if (searchQuery) {
                       return (
                         t.order_number?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -669,7 +668,7 @@ export default function DeliveryPartnerPage() {
                   })
                   .map((task) => {
                     const isReturnStage = task.stage === 'RETURN_PICKUP';
-                    const isPickupStage = task.stage === 'PICKUP' || task.order_status === 'PLACED' || task.order_status === 'CONFIRMED' || isReturnStage;
+                    const isPickupStage = task.stage === 'PICKUP';
 
                     return (
                     <div
@@ -839,7 +838,7 @@ export default function DeliveryPartnerPage() {
                                 <span>Verify Pickup OTP</span>
                               </button>
                             )
-                          ) : task.order_status === 'PICKED_UP' ? (
+                          ) : (task.order_status === 'PICKED_UP' || task.order_status === 'DISPATCHED' || task.order_status === 'CONFIRMED' || task.order_status === 'PLACED') && !task.delivery_driver_arrived_at && !task.delivery_otp_released && task.order_status !== 'OUT_FOR_DELIVERY' ? (
                             <button
                               onClick={() => handleStartDelivery(task)}
                               className="py-2 px-3 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"

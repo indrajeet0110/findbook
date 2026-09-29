@@ -77,7 +77,17 @@ export const getDeliveryTasks = async (req, res) => {
       const sellerPhone = seller.phone || 'Available in order';
       const sellerAddress = firstItem.pickup_address || seller.address || 'Campus Hub Pickup Point';
 
-      const isPickupStage = (order.order_status === 'PLACED' || order.order_status === 'CONFIRMED');
+      // Check whether this order contains resell items that require seller collection
+      const hasResellItems = items.some(it => {
+        const type = (it.book_type || it.type || '').toLowerCase();
+        const cond = (it.condition || '').toLowerCase();
+        return (type === 'reseller' || type === 'resell' || type === 'used' || it.seller_id) && !type.includes('new') && !cond.includes('brand new');
+      });
+      const isPureNewBook = items.length > 0 ? !hasResellItems : (order.order_type === 'new' || order.book_type === 'new');
+
+      // Pickup is ONLY active if it is an uncollected resell book and not already dispatched or assigned for customer delivery
+      const isPickupDone = order.collection_status === 'COLLECTED' || order.pickup_verified_at || ['PICKED_UP', 'DISPATCHED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(order.order_status) || order.delivery_status === 'ASSIGNED' || order.delivery_status === 'OUT_FOR_DELIVERY';
+      const isPickupStage = hasResellItems && !isPureNewBook && !isPickupDone && (order.order_status === 'PLACED' || order.order_status === 'CONFIRMED' || order.collection_status === 'ASSIGNED');
 
       return {
         _id: order._id,

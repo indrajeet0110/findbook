@@ -737,6 +737,49 @@ export const assignBatch = async (req, res) => {
 
     const savedBatch = await batch.save();
 
+    // Update individual orders attached to each stop in the assigned batch
+    if (Array.isArray(stops) && stops.length > 0) {
+      for (const stop of stops) {
+        const orderId = String(stop.order_id || stop._id || '');
+        const orderNum = stop.order_number;
+        const query = {
+          $or: [
+            ...(orderId && orderId.match(/^[0-9a-fA-F]{24}$/) ? [{ _id: orderId }] : []),
+            ...(orderNum ? [{ order_number: orderNum }] : [])
+          ]
+        };
+
+        if (query.$or.length === 0) continue;
+
+        if (stop.type === 'DROP') {
+          // Customer Delivery Stop: assign delivery agent and mark dispatched from Hub
+          await Order.findOneAndUpdate(
+            query,
+            {
+              $set: {
+                delivery_agent_id: delivery_partner_id,
+                delivery_agent_name: delivery_partner_name,
+                delivery_status: 'ASSIGNED',
+                order_status: 'DISPATCHED'
+              }
+            }
+          ).catch(() => null);
+        } else if (stop.type === 'PICKUP') {
+          // Reseller Seller Collection Stop: assign collection agent
+          await Order.findOneAndUpdate(
+            query,
+            {
+              $set: {
+                collection_agent_id: delivery_partner_id,
+                collection_agent_name: delivery_partner_name,
+                collection_status: 'ASSIGNED'
+              }
+            }
+          ).catch(() => null);
+        }
+      }
+    }
+
     res.status(201).json({
       success: true,
       message: `Batch ${savedBatch.batch_number} successfully assigned to ${savedBatch.delivery_partner_name}!`,
