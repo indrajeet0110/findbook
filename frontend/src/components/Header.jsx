@@ -62,14 +62,14 @@ export default function Header({ searchPlaceholder = "Search books by title, aut
   return (
     <>
       <header className="bg-white border-b border-slate-200/90 sticky top-0 z-50 shadow-xs">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-3.5 flex items-center justify-between gap-4 lg:gap-8">
+        <div className="max-w-[1360px] mx-auto px-2.5 sm:px-6 lg:px-8 py-2 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-4 lg:gap-8">
 
           {/* Left: Brand Logo & Mobile Trigger */}
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
             {/* Hamburger Button for Mobile / Tablet */}
             <button
               onClick={() => setIsDrawerOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              className="lg:hidden p-1.5 sm:p-2 rounded-xl text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
               aria-label="Open Navigation Menu"
               title="Menu"
             >
@@ -114,7 +114,7 @@ export default function Header({ searchPlaceholder = "Search books by title, aut
           </form>
 
           {/* Right: Quick Links, Actions & Profile with Generous Spacing */}
-          <div className="flex items-center gap-3 sm:gap-4 lg:gap-5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-3 lg:gap-5 shrink-0">
 
             {/* Desktop Secondary Navigation Links */}
             <nav className="hidden xl:flex items-center gap-5 text-xs font-bold text-slate-600 pr-2">
@@ -134,11 +134,11 @@ export default function Header({ searchPlaceholder = "Search books by title, aut
             {/* Mobile Search Toggle */}
             <button
               onClick={() => setShowMobileSearch(prev => !prev)}
-              className="md:hidden p-2 rounded-full text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+              className="md:hidden p-1.5 sm:p-2 rounded-full text-slate-600 hover:bg-slate-100 transition cursor-pointer"
               aria-label="Toggle Search"
               title="Search"
             >
-              <Search className="w-5 h-5" />
+              <Search className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
             </button>
 
             {/* Sell Books CTA Button */}
@@ -153,13 +153,13 @@ export default function Header({ searchPlaceholder = "Search books by title, aut
             {/* Notifications Button */}
             <button
               onClick={() => navigate('/notifications')}
-              className="p-2.5 rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition relative cursor-pointer"
+              className="p-1.5 sm:p-2.5 rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition relative cursor-pointer"
               aria-label="Notifications"
               title="Notifications"
             >
-              <Bell className="w-5 h-5" />
+              <Bell className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
               {unreadNotificationsCount > 0 && (
-                <span className="absolute top-1 right-1 w-4 h-4 bg-[#F39800] text-slate-950 font-black text-[10px] rounded-full flex items-center justify-center ring-2 ring-white">
+                <span className="absolute top-0.5 right-0.5 sm:top-1 sm:right-1 w-3.5 h-3.5 sm:w-4 sm:h-4 bg-[#F39800] text-slate-950 font-black text-[9px] sm:text-[10px] rounded-full flex items-center justify-center ring-2 ring-white">
                   {unreadNotificationsCount}
                 </span>
               )}
@@ -168,14 +168,14 @@ export default function Header({ searchPlaceholder = "Search books by title, aut
             {/* Shopping Cart Button */}
             <button
               onClick={() => navigate('/checkout')}
-              className="p-2.5 rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition relative cursor-pointer flex items-center gap-2 group"
+              className="p-1.5 sm:p-2.5 rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition relative cursor-pointer flex items-center gap-2 group"
               aria-label="Shopping Cart"
               title="Shopping Cart"
             >
               <div className="relative">
-                <ShoppingCart className="w-5 h-5 group-hover:text-[#0B444C] transition" />
+                <ShoppingCart className="w-4.5 h-4.5 sm:w-5 sm:h-5 group-hover:text-[#0B444C] transition" />
                 {cartCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-[#0B444C] text-white font-bold text-[10px] rounded-full flex items-center justify-center ring-2 ring-white">
+                  <span className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 sm:w-4 sm:h-4 bg-[#0B444C] text-white font-bold text-[9px] sm:text-[10px] rounded-full flex items-center justify-center ring-2 ring-white">
                     {cartCount}
                   </span>
                 )}
@@ -191,15 +191,15 @@ export default function Header({ searchPlaceholder = "Search books by title, aut
             {/* User Profile Trigger */}
             <div
               onClick={() => navigate(user ? '/profile' : '/auth')}
-              className="flex items-center gap-2.5 pl-1 cursor-pointer hover:opacity-90 transition group select-none"
+              className="flex items-center gap-2 cursor-pointer hover:opacity-90 transition group select-none pl-0.5 sm:pl-1"
               title={user ? `Signed in as ${displayName}` : 'Sign In / Register'}
             >
               {!user ? (
-                <div className="w-9 h-9 rounded-full bg-slate-100 border border-slate-200/90 flex items-center justify-center text-slate-500 shadow-xs group-hover:border-[#0B444C] group-hover:bg-slate-200/60 transition">
-                  <User className="w-4 h-4 text-slate-500" />
+                <div className="w-7.5 h-7.5 sm:w-9 sm:h-9 rounded-full bg-slate-100 border border-slate-200/90 flex items-center justify-center text-slate-500 shadow-xs group-hover:border-[#0B444C] group-hover:bg-slate-200/60 transition">
+                  <User className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500" />
                 </div>
               ) : (
-                <div className={`w-9 h-9 rounded-full text-white font-black text-xs flex items-center justify-center shadow-xs ring-2 ring-offset-2 transition ${
+                <div className={`w-7.5 h-7.5 sm:w-9 sm:h-9 rounded-full text-white font-black text-xs flex items-center justify-center shadow-xs ring-2 ring-offset-1 sm:ring-offset-2 transition ${
                   user?.role === 'admin'
                     ? 'bg-[#0B444C] ring-emerald-500'
                     : user?.role === 'deliveryboy'

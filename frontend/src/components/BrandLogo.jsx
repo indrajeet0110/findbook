@@ -24,20 +24,20 @@ export default function BrandLogo({
 
   // Responsive image dimensions
   const imageSizes = {
-    xs: 'w-7 h-7 sm:w-8 sm:h-8',
-    sm: 'w-8 h-8 sm:w-9 sm:h-9',
-    md: 'w-9 h-9 sm:w-10 sm:h-10',
-    lg: 'w-11 h-11 sm:w-12 sm:h-12',
-    xl: 'w-14 h-14 sm:w-16 sm:h-16'
+    xs: 'w-6 h-6 sm:w-7 sm:h-7',
+    sm: 'w-7 h-7 sm:w-8 sm:h-8',
+    md: 'w-7.5 h-7.5 sm:w-9 sm:h-9 md:w-10 md:h-10',
+    lg: 'w-10 h-10 sm:w-12 sm:h-12',
+    xl: 'w-12 h-12 sm:w-16 sm:h-16'
   };
 
   // Typography dimensions
   const textSizes = {
-    xs: 'text-sm font-black',
-    sm: 'text-base font-black',
-    md: 'text-lg sm:text-xl font-black',
-    lg: 'text-2xl font-black',
-    xl: 'text-3xl font-black'
+    xs: 'text-xs font-black',
+    sm: 'text-sm sm:text-base font-black',
+    md: 'text-[15px] sm:text-lg md:text-xl font-black',
+    lg: 'text-xl sm:text-2xl font-black',
+    xl: 'text-2xl sm:text-3xl font-black'
   };
 
   const isLight = theme === 'light';

@@ -21,8 +21,15 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
   const discountPercent = origPrice > price ? Math.round(((origPrice - price) / origPrice) * 100) : 0;
   const coverImage = book.image_front_url || null;
 
+  const isSoldOut = (book.stock !== undefined && Number(book.stock) <= 0) || 
+                    ['SOLD', 'SOLD_OUT', 'OUT_OF_STOCK', 'INACTIVE'].includes(String(book.status || '').toUpperCase());
+
   const handleAddToCart = (e) => {
     e.stopPropagation();
+    if (isSoldOut) {
+      showToast(`Sorry, <strong>${title}</strong> is Sold Out!`, 'orange');
+      return;
+    }
     if (!user) {
       showToast('Please <strong>sign in</strong> to add items to your cart', 'orange');
       navigate('/auth', { state: { from: { pathname: window.location.pathname } } });
@@ -44,7 +51,9 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
     return (
       <div
         onClick={handleCardClick}
-        className="bg-white rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-md hover:border-slate-300 transition-all duration-200 p-3 flex items-center gap-4 cursor-pointer group"
+        className={`bg-white rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-md hover:border-slate-300 transition-all duration-200 p-3 flex items-center gap-4 cursor-pointer group ${
+          isSoldOut ? 'opacity-85' : ''
+        }`}
       >
         {/* Book Cover */}
         <div className="relative w-20 h-24 sm:w-24 sm:h-28 rounded-lg overflow-hidden shrink-0 bg-slate-100 flex items-center justify-center">
@@ -53,7 +62,9 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
               src={coverImage}
               alt={title}
               onError={() => setImgError(true)}
-              className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+              className={`w-full h-full object-contain group-hover:scale-105 transition-transform duration-300 ${
+                isSoldOut ? 'grayscale-40 contrast-90' : ''
+              }`}
               loading="lazy"
             />
           ) : (
@@ -63,11 +74,15 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
             </div>
           )}
 
-          <span className={`absolute top-1 left-1 text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded shadow-xs ${
-            isNew ? 'bg-blue-600 text-white' : 'bg-[#F39800] text-slate-950'
-          }`}>
-            {bookTag}
-          </span>
+          <div className="absolute top-1 left-1 flex flex-col gap-1">
+            <span className={`text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded shadow-xs ${
+              isSoldOut 
+                ? 'bg-rose-600 text-white' 
+                : (isNew ? 'bg-blue-600 text-white' : 'bg-[#F39800] text-slate-950')
+            }`}>
+              {isSoldOut ? 'SOLD OUT' : bookTag}
+            </span>
+          </div>
         </div>
 
         {/* Content */}
@@ -82,10 +97,16 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
             {origPrice > price && (
               <span className="text-xs text-slate-400 line-through font-medium">₹{origPrice}</span>
             )}
-            {discountPercent > 0 && (
-              <span className="bg-emerald-100 text-emerald-800 text-[10px] font-black px-1.5 py-0.5 rounded">
-                {discountPercent}% OFF
+            {isSoldOut ? (
+              <span className="bg-rose-100 text-rose-700 text-[10px] font-black px-1.5 py-0.5 rounded">
+                OUT OF STOCK
               </span>
+            ) : (
+              discountPercent > 0 && (
+                <span className="bg-emerald-100 text-emerald-800 text-[10px] font-black px-1.5 py-0.5 rounded">
+                  {discountPercent}% OFF
+                </span>
+              )
             )}
           </div>
         </div>
@@ -93,13 +114,18 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
         {/* Add to Cart */}
         <button
           onClick={handleAddToCart}
-          className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
-            isAdded 
-              ? 'bg-emerald-600 text-white' 
-              : 'bg-[#F39800] hover:bg-[#E08B00] text-slate-950'
+          disabled={isSoldOut}
+          className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 shrink-0 ${
+            isSoldOut
+              ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+              : isAdded 
+                ? 'bg-emerald-600 text-white cursor-pointer' 
+                : 'bg-[#F39800] hover:bg-[#E08B00] text-slate-950 cursor-pointer'
           }`}
         >
-          {isAdded ? (
+          {isSoldOut ? (
+            'Sold Out'
+          ) : isAdded ? (
             <>
               <Check className="w-3.5 h-3.5" /> Added
             </>
@@ -117,7 +143,9 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
   return (
     <div
       onClick={handleCardClick}
-      className="bg-white rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-lg hover:border-slate-300 transition-all duration-200 overflow-hidden flex flex-col justify-between group cursor-pointer"
+      className={`bg-white rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-lg hover:border-slate-300 transition-all duration-200 overflow-hidden flex flex-col justify-between group cursor-pointer ${
+        isSoldOut ? 'opacity-85' : ''
+      }`}
     >
       {/* Book Cover Frame - Shows image fully and uncropped */}
       <div className="relative aspect-[3/4] w-full bg-slate-100/80 overflow-hidden border-b border-slate-100 flex items-center justify-center p-2">
@@ -126,7 +154,9 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
             src={coverImage}
             alt={title}
             onError={() => setImgError(true)}
-            className="w-full h-full object-contain drop-shadow-xs group-hover:scale-105 transition-transform duration-300"
+            className={`w-full h-full object-contain drop-shadow-xs group-hover:scale-105 transition-transform duration-300 ${
+              isSoldOut ? 'grayscale-40 contrast-90' : ''
+            }`}
             loading="lazy"
           />
         ) : (
@@ -137,14 +167,16 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
           </div>
         )}
 
-        {/* Top Badges (New/Resell + Discount) */}
-        <div className="absolute top-2 left-2 flex items-center gap-1 z-10">
+        {/* Top Badges (New/Resell + Sold Out + Discount) */}
+        <div className="absolute top-2 left-2 flex flex-col items-start gap-1 z-10">
           <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md shadow-xs ${
-            isNew ? 'bg-blue-600 text-white' : 'bg-[#F39800] text-slate-950'
+            isSoldOut
+              ? 'bg-rose-600 text-white'
+              : (isNew ? 'bg-blue-600 text-white' : 'bg-[#F39800] text-slate-950')
           }`}>
-            {bookTag}
+            {isSoldOut ? 'SOLD OUT' : bookTag}
           </span>
-          {discountPercent > 0 && (
+          {!isSoldOut && discountPercent > 0 && (
             <span className="bg-emerald-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md shadow-xs">
               {discountPercent}% OFF
             </span>
@@ -179,14 +211,19 @@ export default function BookCard({ book, layoutMode = 'grid' }) {
 
           <button
             onClick={handleAddToCart}
-            className={`py-1.5 px-3 text-xs font-bold rounded-lg transition duration-150 flex items-center gap-1 cursor-pointer shrink-0 ${
-              isAdded
-                ? 'bg-emerald-600 text-white'
-                : 'bg-[#F39800] hover:bg-[#E08B00] text-slate-950'
+            disabled={isSoldOut}
+            className={`py-1.5 px-3 text-xs font-bold rounded-lg transition duration-150 flex items-center gap-1 shrink-0 ${
+              isSoldOut
+                ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                : isAdded
+                  ? 'bg-emerald-600 text-white cursor-pointer'
+                  : 'bg-[#F39800] hover:bg-[#E08B00] text-slate-950 cursor-pointer'
             }`}
-            title="Add to Cart"
+            title={isSoldOut ? "Sold Out" : "Add to Cart"}
           >
-            {isAdded ? (
+            {isSoldOut ? (
+              'Sold Out'
+            ) : isAdded ? (
               <>
                 <Check className="w-3 h-3" /> Added
               </>

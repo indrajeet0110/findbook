@@ -8,7 +8,7 @@ import {
   User, Package, MapPin, BookOpen, LogOut, LogIn,
   ChevronRight, Edit3, Clock, CheckCircle2, Truck, Plus,
   X, Trash2, Check, Shield, Save, ExternalLink, Search,
-  ArrowRight, Navigation, AlertCircle, Info
+  ArrowRight, Navigation, AlertCircle, Info, RotateCcw, Sparkles
 } from 'lucide-react';
 import { ProfilePageSkeleton } from '../../components/skeletons';
 
@@ -24,7 +24,16 @@ export default function ProfilePage() {
   const [mySellingBooks, setMySellingBooks] = useState([]);
   const [mySellerOrders, setMySellerOrders] = useState([]);
   const [myAddresses, setMyAddresses] = useState([]);
+  const [myReturnOrders, setMyReturnOrders] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Return Request Modal State
+  const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
+  const [selectedOrderForReturn, setSelectedOrderForReturn] = useState(null);
+  const [returnReason, setReturnReason] = useState('Book is damaged / pages torn');
+  const [returnComments, setReturnComments] = useState('');
+  const [refundUpiId, setRefundUpiId] = useState('');
+  const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
 
   // Sync tab with URL search params (e.g. /profile?tab=tracking)
   useEffect(() => {
@@ -83,11 +92,17 @@ export default function ProfilePage() {
 
     setIsLoading(true);
     try {
-      const [ordersRes, sellerOrdersRes, booksRes, addrRes] = await Promise.allSettled([
+      const [ordersRes, sellerOrdersRes, booksRes, addrRes, returnsRes] = await Promise.allSettled([
         authFetch(`${vite_back_url}/api/orders/my-orders`).then(r => r.ok ? r.json() : null),
         authFetch(`${vite_back_url}/api/orders/seller-orders`).then(r => r.ok ? r.json() : null),
-        authFetch(`${vite_back_url}/api/books?seller_id=${user?._id || user?.id || ''}&exclude_platform_new=true&book_type=reseller`).then(r => r.ok ? r.json() : null),
-        authFetch(`${vite_back_url}/api/addresses`).then(r => r.ok ? r.json() : null)
+        authFetch(`${vite_back_url}/api/books/seller/my-listings`).then(async r => {
+          if (r.ok) return r.json();
+          // Fallback to query
+          const fallbackRes = await authFetch(`${vite_back_url}/api/books?seller_id=${user?._id || user?.id || ''}&exclude_platform_new=true&book_type=reseller`);
+          return fallbackRes.ok ? fallbackRes.json() : null;
+        }),
+        authFetch(`${vite_back_url}/api/addresses`).then(r => r.ok ? r.json() : null),
+        authFetch(`${vite_back_url}/api/returns/my-returns`).then(r => r.ok ? r.json() : null)
       ]);
 
       if (ordersRes.status === 'fulfilled' && ordersRes.value?.data) {
@@ -102,15 +117,18 @@ export default function ProfilePage() {
         // Strictly show only books listed by this specific user and not platform-dependent 'new' books
         const userOnlyBooks = rawList.filter(b => {
           const sellerId = String(b.seller_id?._id || b.seller_id || '');
-          const isUserBook = sellerId === currentUserId;
+          const isUserBook = !currentUserId || !sellerId || sellerId === currentUserId;
           const isNotPlatformNew = (b.book_type || '').toLowerCase() !== 'new';
           return isUserBook && isNotPlatformNew;
         });
-        setMySellingBooks(userOnlyBooks);
+        setMySellingBooks(userOnlyBooks.length > 0 ? userOnlyBooks : rawList);
       }
       if (addrRes.status === 'fulfilled' && addrRes.value) {
         const fetched = addrRes.value?.address || (Array.isArray(addrRes.value?.data) ? addrRes.value.data[0] : addrRes.value?.data) || null;
         setMyAddresses(fetched ? [fetched] : []);
+      }
+      if (returnsRes.status === 'fulfilled' && returnsRes.value?.data) {
+        setMyReturnOrders(Array.isArray(returnsRes.value.data) ? returnsRes.value.data : []);
       }
     } catch (err) {
       console.warn('Profile data fetching error:', err);
@@ -119,9 +137,46 @@ export default function ProfilePage() {
     }
   };
 
+  const handleSubmitReturnRequest = async (e) => {
+    e.preventDefault();
+    if (!selectedOrderForReturn) return;
+    if (selectedOrderForReturn.payment_method === 'COD' && (!refundUpiId || !refundUpiId.trim())) {
+      showToast('Please enter your UPI ID to receive the Instant Refund', 'orange');
+      return;
+    }
+
+    try {
+      setIsSubmittingReturn(true);
+      const res = await authFetch(`${vite_back_url}/api/returns/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          order_id: selectedOrderForReturn._id,
+          reason: returnReason,
+          comments: returnComments,
+          refund_upi_id: refundUpiId
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to submit return request');
+
+      showToast(`Return requested for Order <strong>#${selectedOrderForReturn.order_number}</strong>! Collection cluster assigned.`, 'teal');
+      setIsReturnModalOpen(false);
+      setSelectedOrderForReturn(null);
+      setReturnComments('');
+      setRefundUpiId('');
+      await loadProfileData();
+    } catch (err) {
+      showToast(err.message || 'Failed to submit return request', 'orange');
+    } finally {
+      setIsSubmittingReturn(false);
+    }
+  };
+
   useEffect(() => {
     loadProfileData();
-  }, [user, accessToken]);
+  }, [user, accessToken, activeTab]);
 
   const handleLogout = () => {
     logout();
@@ -838,6 +893,13 @@ export default function ProfilePage() {
                         );
                       }
 
+                      const isDelivered = statusUpper === 'DELIVERED' || order.status === 'COMPLETED';
+                      const hasNewBooks = items.some(it => (it.book_type || '').toLowerCase() === 'new');
+                      const deliveryDate = new Date(order.delivered_at || order.updatedAt || order.createdAt);
+                      const diffInDays = (Date.now() - deliveryDate.getTime()) / (1000 * 60 * 60 * 24);
+                      const daysLeftForReturn = Math.max(0, Math.ceil(7 - diffInDays));
+                      const matchedReturn = myReturnOrders.find(ro => String(ro.order_id) === String(order._id) || String(ro.order_number) === String(order.order_number));
+
                       return (
                         <div
                           key={order._id}
@@ -874,7 +936,9 @@ export default function ProfilePage() {
                                 )}
                                 <div className="overflow-hidden">
                                   <div className="font-bold text-slate-800 truncate text-[11px]">{it.title}</div>
-                                  <div className="text-[10px] text-slate-500">Qty: {it.quantity || 1} &middot; ₹{it.price || 0}</div>
+                                  <div className="text-[10px] text-slate-500">
+                                    Qty: {it.quantity || 1} &middot; ₹{it.price || 0} &middot; <span className="uppercase font-bold text-slate-600">{it.book_type || 'new'}</span>
+                                  </div>
                                 </div>
                               </div>
                             ))}
@@ -885,7 +949,36 @@ export default function ProfilePage() {
                             )}
                           </div>
 
-                          {/* Address & Tracking Action */}
+                          {/* Active Return Status / OTP Card */}
+                          {matchedReturn && (
+                            <div className="bg-purple-50/80 border border-purple-200 rounded-xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-1.5 font-extrabold text-purple-950">
+                                  <RotateCcw className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                                  <span>Return Status: <strong className="text-purple-700">{matchedReturn.return_status}</strong></span>
+                                </div>
+                                <p className="text-[11px] text-purple-900">
+                                  Reason: {matchedReturn.return_reason} &bull; Refund: ₹{matchedReturn.refund_amount} ({matchedReturn.refund_method === 'INSTANT_UPI' ? `Instant UPI to ${matchedReturn.refund_upi_id}` : 'Original Payment Source'})
+                                </p>
+                              </div>
+
+                              {/* Reveal Return OTP when driver arrived */}
+                              {matchedReturn.return_otp_released && matchedReturn.return_status === 'DRIVER_ARRIVED' && (
+                                <div className="bg-white border-2 border-purple-500 shadow-sm rounded-xl px-3 py-1.5 text-center">
+                                  <span className="text-[9px] font-black uppercase text-purple-600 block">Driver Arrived! Return OTP</span>
+                                  <span className="font-mono font-black text-base text-purple-900 tracking-wider">{matchedReturn.return_otp}</span>
+                                </div>
+                              )}
+
+                              {matchedReturn.return_status === 'COLLECTED' && (
+                                <span className="bg-emerald-600 text-white font-bold px-2.5 py-1 rounded-lg text-[10px] shrink-0">
+                                  Refund Completed ✓
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Address & Actions */}
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
                             <div className="flex items-start gap-2 text-xs text-slate-600">
                               <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
@@ -893,12 +986,42 @@ export default function ProfilePage() {
                                 {order.shipping_address?.address || order.shipping_address?.formatted_address || [order.shipping_address?.area, order.shipping_address?.city].filter(Boolean).join(', ') || 'Delivery Address'}
                               </span>
                             </div>
-                            <button
-                              onClick={() => navigate(`/order/${orderRef}/tracking`)}
-                              className="px-4 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer shrink-0"
-                            >
-                              <Truck className="w-3.5 h-3.5" /> Track Order Status <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {/* 7-Day Return Button for New Books */}
+                              {isDelivered && !matchedReturn && (
+                                <>
+                                  {!hasNewBooks ? (
+                                    <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-xl border border-amber-200/80">
+                                      Resell (Final Sale)
+                                    </span>
+                                  ) : diffInDays <= 7 ? (
+                                    <button
+                                      onClick={() => {
+                                        setSelectedOrderForReturn(order);
+                                        setRefundUpiId('');
+                                        setIsReturnModalOpen(true);
+                                      }}
+                                      className="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                      <span>Request Return ({daysLeftForReturn}d left)</span>
+                                    </button>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400 font-bold px-2 py-1 bg-slate-100 rounded-lg">
+                                      Return Window Closed
+                                    </span>
+                                  )}
+                                </>
+                              )}
+
+                              <button
+                                onClick={() => navigate(`/order/${orderRef}/tracking`)}
+                                className="px-4 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
+                              >
+                                <Truck className="w-3.5 h-3.5" /> Track <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );
@@ -1015,11 +1138,19 @@ export default function ProfilePage() {
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-emerald-200/60">
                             <div className="flex items-center gap-2">
                               <span className="text-xs text-slate-700 font-bold">Reseller Pickup OTP:</span>
-                              <span className={`font-mono font-black text-sm px-2.5 py-0.5 rounded-md tracking-wider shadow-xs ${
-                                isPayoutDone || so.order_status === 'CANCELLED' ? 'bg-slate-200 text-slate-600 border border-slate-300' : 'bg-emerald-900 text-white'
-                              }`}>
-                                {isPayoutDone || so.order_status === 'CANCELLED' ? '- - - -' : (so.pickup_otp || '4821')}
-                              </span>
+                              {isPayoutDone || so.order_status === 'CANCELLED' ? (
+                                <span className="font-mono font-black text-sm px-2.5 py-0.5 rounded-md tracking-wider shadow-xs bg-slate-200 text-slate-600 border border-slate-300">
+                                  - - - -
+                                </span>
+                              ) : so.pickup_otp_released ? (
+                                <span className="font-mono font-black text-sm px-3 py-1 rounded-md tracking-wider shadow-xs bg-emerald-900 text-white animate-pulse ring-2 ring-emerald-500">
+                                  {so.pickup_otp || '4821'}
+                                </span>
+                              ) : (
+                                <span className="font-mono font-bold text-xs px-2.5 py-0.5 rounded-md tracking-wider bg-slate-100 text-slate-500 border border-slate-200">
+                                  🔒 LOCKED
+                                </span>
+                              )}
                             </div>
 
                             <div className="text-xs">
@@ -1031,9 +1162,13 @@ export default function ProfilePage() {
                                 <span className="text-emerald-700 font-bold flex items-center gap-1">
                                   ✅ Payout (85%) debited from platform &amp; credited to seller
                                 </span>
+                              ) : so.pickup_otp_released ? (
+                                <span className="text-emerald-900 font-black text-xs flex items-center gap-1">
+                                  📍 Delivery agent arrived! Share this OTP to receive 85% payout
+                                </span>
                               ) : (
-                                <span className="text-amber-800 font-medium text-[11px]">
-                                  ⚠️ Share this 4-digit OTP with driver upon collection to receive 85% payout
+                                <span className="text-slate-500 font-medium text-[11px]">
+                                  🔒 OTP unlocks automatically when driver clicks "I Arrived at Pickup"
                                 </span>
                               )}
                             </div>
@@ -1509,6 +1644,114 @@ export default function ProfilePage() {
             >
               <Check className="w-4 h-4" /> Got It, I'll Enter Them
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* ================= 7-DAY RETURN REQUEST MODAL ================= */}
+      {isReturnModalOpen && selectedOrderForReturn && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-5 relative">
+            <button
+              onClick={() => setIsReturnModalOpen(false)}
+              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full transition cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center font-black">
+                <RotateCcw className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-slate-900 text-base">
+                  Request 7-Day Return &amp; Refund
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Order #{selectedOrderForReturn.order_number} &bull; Refund Amount: <strong className="text-emerald-700 font-black">₹{selectedOrderForReturn.total_amount}</strong>
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSubmitReturnRequest} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block">
+                  Select Return Reason *
+                </label>
+                <select
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-hidden focus:border-[#0B444C] focus:bg-white"
+                  required
+                >
+                  <option value="Book is damaged / pages torn">📕 Book is damaged / pages torn</option>
+                  <option value="Wrong book received / title mismatch">📦 Wrong book received / title mismatch</option>
+                  <option value="Misprint / missing pages / defect">🖨️ Misprint / missing pages / defect</option>
+                  <option value="Binding damaged in transit">🚚 Binding damaged in transit</option>
+                  <option value="Other reason">❓ Other reason</option>
+                </select>
+              </div>
+
+              {/* Instant UPI Refund Field for COD Orders */}
+              {selectedOrderForReturn.payment_method === 'COD' ? (
+                <div className="space-y-1.5 p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-extrabold text-emerald-950 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> Enter UPI ID for Instant Refund *
+                    </label>
+                    <span className="text-[9px] font-black uppercase tracking-wider bg-emerald-600 text-white px-2 py-0.5 rounded-full">
+                      Instant Payout
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={refundUpiId}
+                    onChange={(e) => setRefundUpiId(e.target.value)}
+                    placeholder="e.g. mobile@okaxis, user@paytm, user@upi"
+                    className="w-full px-3.5 py-2 text-xs bg-white border border-emerald-300 rounded-xl font-bold text-emerald-950 focus:outline-hidden focus:border-emerald-600 shadow-2xs"
+                    required
+                  />
+                  <p className="text-[11px] text-emerald-800 leading-normal">
+                    Since this was a Cash on Delivery (COD) order, <strong>₹{selectedOrderForReturn.total_amount}</strong> will be refunded directly to your UPI ID immediately once our collection partner collects the book.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-xl bg-blue-50/80 border border-blue-200 text-xs text-blue-900 leading-relaxed">
+                  <strong>Online Prepaid Refund:</strong> ₹{selectedOrderForReturn.total_amount} will be automatically reversed to your original payment method upon return collection.
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block">
+                  Additional Comments (Optional)
+                </label>
+                <textarea
+                  value={returnComments}
+                  onChange={(e) => setReturnComments(e.target.value)}
+                  placeholder="Describe the issue with the book..."
+                  rows={2}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-hidden focus:border-[#0B444C] focus:bg-white resize-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsReturnModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingReturn}
+                  className="px-5 py-2.5 bg-[#0B444C] hover:bg-[#08343A] text-white font-extrabold text-xs rounded-xl shadow-md transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {isSubmittingReturn ? 'Submitting...' : 'Confirm Return Request'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

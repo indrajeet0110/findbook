@@ -7,7 +7,7 @@ import BookCard from '../../components/BookCard';
 import {
   Star, Truck, ShieldCheck, ShoppingCart, Zap, CheckCircle2,
   ChevronRight, Tag, Heart, Share2, MapPin, AlertCircle, ArrowLeft,
-  BookOpen, Check
+  BookOpen, Check, XCircle
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { cachedFetch } from '../../utils/cache';
@@ -53,8 +53,9 @@ export default function ProductDetailsPage() {
         }
 
         setBook(currentBook);
-        if (currentBook?.image_front_url) {
-          setSelectedImage(currentBook.image_front_url);
+        const initialImg = currentBook?.image_front_url || (Array.isArray(currentBook?.images) && currentBook.images[0]) || currentBook?.image;
+        if (initialImg) {
+          setSelectedImage(initialImg);
           setSelectedImageError(false);
         }
 
@@ -86,13 +87,26 @@ export default function ProductDetailsPage() {
   const reviewsCount = book?.reviews && String(book.reviews) !== '0' ? String(book.reviews) : null;
   const sellerName = book?.seller_id?.firstName ? `${book.seller_id.firstName} ${book.seller_id.lastName || ''}`.trim() : 'Marketplace Verified Seller';
 
-  const imagesList = [
-    { id: 'front', url: book?.image_front_url, label: 'Front Cover' },
-    { id: 'back', url: book?.image_back_url, label: 'Back Cover' },
-    { id: 'price', url: book?.price_page_image_url, label: 'MRP & Index' }
-  ].filter(img => Boolean(img.url));
+  const frontImg = book?.image_front_url || (Array.isArray(book?.images) && book.images[0]) || book?.image || null;
+  // For resell books, display ONLY the front cover image; for new publisher books, display full gallery
+  const imagesList = isNew
+    ? [
+        { id: 'front', url: frontImg, label: 'Front Cover' },
+        { id: 'back', url: book?.image_back_url, label: 'Back Cover' },
+        { id: 'price', url: book?.price_page_image_url, label: 'MRP & Index' }
+      ].filter(img => Boolean(img.url))
+    : [
+        { id: 'front', url: frontImg, label: 'Front Cover' }
+      ].filter(img => Boolean(img.url));
+
+  const isSoldOut = (book?.stock !== undefined && Number(book?.stock) <= 0) || 
+                    ['SOLD', 'SOLD_OUT', 'OUT_OF_STOCK', 'INACTIVE'].includes(String(book?.status || '').toUpperCase());
 
   const handleAddToCart = () => {
+    if (isSoldOut) {
+      showToast(`Sorry, <strong>${book?.title || 'this book'}</strong> is Sold Out!`, 'orange');
+      return;
+    }
     if (!user) {
       showToast('Please <strong>sign in</strong> to add items to your cart', 'orange');
       navigate('/auth', { state: { from: { pathname: window.location.pathname } } });
@@ -106,6 +120,10 @@ export default function ProductDetailsPage() {
   };
 
   const handleBuyNow = () => {
+    if (isSoldOut) {
+      showToast(`Sorry, <strong>${book?.title || 'this book'}</strong> is currently unavailable.`, 'orange');
+      return;
+    }
     if (!user) {
       showToast('Please <strong>sign in</strong> to purchase books', 'orange');
       navigate('/auth', { state: { from: { pathname: window.location.pathname } } });
@@ -228,16 +246,6 @@ export default function ProductDetailsPage() {
                     </span>
                   )}
                 </div>
-
-                <button
-                  onClick={handleWishlistToggle}
-                  className={`absolute top-3 right-3 p-2.5 rounded-full backdrop-blur-md shadow-md transition cursor-pointer ${
-                    isWishlisted ? 'bg-white text-rose-500' : 'bg-white/80 text-slate-700 hover:text-rose-500 hover:bg-white'
-                  }`}
-                  title="Wishlist"
-                >
-                  <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-rose-500' : ''}`} />
-                </button>
               </div>
 
               {/* Thumbnail Selector Strip */}
@@ -267,38 +275,6 @@ export default function ProductDetailsPage() {
               )}
             </div>
 
-            {/* Seller Trust Card with Real Seller Info */}
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-              <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider">
-                LISTED &amp; VERIFIED BY
-              </span>
-              
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-[#105963] text-white font-black text-sm flex items-center justify-center relative">
-                    {sellerName?.[0]?.toUpperCase() || 'V'}
-                    <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-emerald-500 text-white rounded-full text-[10px] flex items-center justify-center font-bold border-2 border-white">
-                      ✓
-                    </span>
-                  </div>
-                  <div>
-                    <h4 className="font-extrabold text-sm text-slate-900">
-                      {sellerName}
-                    </h4>
-                    <p className="text-xs text-slate-500 flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      Verified Reseller Account
-                    </p>
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  <span className="inline-block bg-teal-50 text-[#0B444C] text-[10px] font-black px-2 py-0.5 rounded">
-                    Quality Inspected
-                  </span>
-                </div>
-              </div>
-            </div>
 
           </div>
 
@@ -353,10 +329,7 @@ export default function ProductDetailsPage() {
                     </span>
                   </>
                 )}
-                <span className="text-slate-300">|</span>
-                <span className="text-emerald-700 font-bold flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> {isNew ? 'In Stock' : 'Available for Doorstep Pickup'}
-                </span>
+               
               </div>
             </div>
 
@@ -522,6 +495,19 @@ export default function ProductDetailsPage() {
                 )}
               </div>
 
+              {/* Stock Availability Indicator */}
+              <div className="flex items-center justify-between text-xs py-1 border-b border-slate-100">
+                <span className="font-bold text-slate-500">Availability:</span>
+                {isSoldOut ? (
+                  <span className="inline-flex items-center gap-1 font-extrabold text-rose-600 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg">
+                    <XCircle className="w-3.5 h-3.5" /> Sold Out
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> {isNew && book?.stock ? `In Stock (${book.stock} available)` : 'In Stock'}
+                  </span>
+                )}
+              </div>
 
               {/* Return Policy Badge */}
               <div className={`p-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 ${
@@ -546,13 +532,20 @@ export default function ProductDetailsPage() {
               <div className="space-y-2.5 pt-2">
                 <button
                   onClick={handleAddToCart}
-                  className={`w-full py-3.5 text-xs font-black rounded-xl transition shadow-md flex items-center justify-center gap-2 cursor-pointer ${
-                    isAdded
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-[#0B444C] hover:bg-[#08343A] text-white'
+                  disabled={isSoldOut}
+                  className={`w-full py-3.5 text-xs font-black rounded-xl transition shadow-md flex items-center justify-center gap-2 ${
+                    isSoldOut
+                      ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed shadow-none'
+                      : isAdded
+                        ? 'bg-emerald-600 text-white cursor-pointer'
+                        : 'bg-[#0B444C] hover:bg-[#08343A] text-white cursor-pointer'
                   }`}
                 >
-                  {isAdded ? (
+                  {isSoldOut ? (
+                    <>
+                      <XCircle className="w-4 h-4" /> Sold Out
+                    </>
+                  ) : isAdded ? (
                     <>
                       <Check className="w-4 h-4" /> Added to Cart!
                     </>
@@ -565,9 +558,14 @@ export default function ProductDetailsPage() {
 
                 <button
                   onClick={handleBuyNow}
-                  className="w-full py-3.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer transform hover:-translate-y-0.5"
+                  disabled={isSoldOut}
+                  className={`w-full py-3.5 font-black text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 ${
+                    isSoldOut
+                      ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed shadow-none'
+                      : 'bg-[#F39800] hover:bg-[#E08B00] text-slate-950 cursor-pointer transform hover:-translate-y-0.5'
+                  }`}
                 >
-                  <Zap className="w-4 h-4 fill-slate-950" /> Buy Now
+                  <Zap className={`w-4 h-4 ${isSoldOut ? 'fill-slate-400' : 'fill-slate-950'}`} /> {isSoldOut ? 'Currently Unavailable' : 'Buy Now'}
                 </button>
               </div>
 
@@ -617,11 +615,19 @@ export default function ProductDetailsPage() {
       {/* Sticky Mobile Buy / Cart Bar */}
       <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 p-3 z-40 lg:hidden shadow-2xl flex items-center justify-between gap-3">
         <div>
-          <div className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">{bookTag} Price</div>
+          <div className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">
+            {isSoldOut ? 'Status' : `${bookTag} Price`}
+          </div>
           <div className="flex items-baseline gap-1.5">
-            <span className="text-lg font-black text-slate-900">₹{price}</span>
-            {origPrice > price && (
-              <span className="text-xs text-slate-400 line-through">₹{origPrice}</span>
+            {isSoldOut ? (
+              <span className="text-sm font-black text-rose-600">SOLD OUT</span>
+            ) : (
+              <>
+                <span className="text-lg font-black text-slate-900">₹{price}</span>
+                {origPrice > price && (
+                  <span className="text-xs text-slate-400 line-through">₹{origPrice}</span>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -629,18 +635,28 @@ export default function ProductDetailsPage() {
         <div className="flex items-center gap-2 flex-1 max-w-xs justify-end">
           <button
             onClick={handleAddToCart}
-            className="px-3.5 py-2.5 bg-[#0B444C] text-white font-extrabold text-xs rounded-xl shadow-xs transition flex items-center gap-1 cursor-pointer shrink-0"
+            disabled={isSoldOut}
+            className={`px-3.5 py-2.5 font-extrabold text-xs rounded-xl shadow-xs transition flex items-center gap-1 shrink-0 ${
+              isSoldOut
+                ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                : 'bg-[#0B444C] text-white cursor-pointer'
+            }`}
           >
             <ShoppingCart className="w-3.5 h-3.5" />
-            <span>Add</span>
+            <span>{isSoldOut ? 'Sold Out' : 'Add'}</span>
           </button>
 
           <button
             onClick={handleBuyNow}
-            className="flex-1 py-2.5 bg-[#F39800] text-slate-950 font-black text-xs rounded-xl shadow-xs transition flex items-center justify-center gap-1 cursor-pointer"
+            disabled={isSoldOut}
+            className={`flex-1 py-2.5 font-black text-xs rounded-xl shadow-xs transition flex items-center justify-center gap-1 ${
+              isSoldOut
+                ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                : 'bg-[#F39800] text-slate-950 cursor-pointer'
+            }`}
           >
-            <Zap className="w-3.5 h-3.5 fill-slate-950" />
-            <span>Buy Now</span>
+            <Zap className={`w-3.5 h-3.5 ${isSoldOut ? 'fill-slate-400' : 'fill-slate-950'}`} />
+            <span>{isSoldOut ? 'Unavailable' : 'Buy Now'}</span>
           </button>
         </div>
       </div>

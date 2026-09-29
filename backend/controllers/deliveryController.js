@@ -1,8 +1,15 @@
 import Order from '../models/Order.js';
+import ReturnOrder from '../models/ReturnOrder.js';
 import Book from '../models/Book.js';
 import User from '../models/User.js';
 import Notification from '../models/Notification.js';
-import { completeSellerPayout, completeDeliveryAndCodTransactions, recordSellerPenaltyTransaction } from './transactionController.js';
+import Transaction from '../models/Transaction.js';
+import {
+  completeSellerPayout,
+  completeDeliveryAndCodTransactions,
+  recordSellerPenaltyTransaction,
+  recordOrderRefundTransaction
+} from './transactionController.js';
 
 // @desc    Get delivery agent KPI metrics strictly from live MongoDB data
 // @route   GET /api/delivery/metrics
@@ -16,10 +23,11 @@ export const getDeliveryMetrics = async (req, res) => {
       order_status: 'DELIVERED'
     });
 
-    // Cash on Delivery (COD) to deposit
+    // Cash on Delivery (COD) to deposit (undeposited cash in hand)
     const codDeliveredOrders = await Order.find({
       order_status: 'DELIVERED',
-      payment_method: 'COD'
+      payment_method: 'COD',
+      cod_deposited: { $ne: true }
     });
     const cashToDeposit = codDeliveredOrders.reduce((sum, o) => sum + (o.total_amount || 0), 0);
 
@@ -53,7 +61,14 @@ export const getDeliveryTasks = async (req, res) => {
       .populate('items.seller_id', 'firstName lastName name phone address')
       .sort({ createdAt: -1 });
 
-    const tasks = orders.map((order) => {
+    const returnOrders = await ReturnOrder.find({
+      return_status: { $in: ['REQUESTED', 'PICKUP_ASSIGNED', 'DRIVER_ARRIVED'] }
+    })
+      .populate('buyer_id', 'firstName lastName name email phone')
+      .populate('delivery_address_id')
+      .sort({ createdAt: -1 });
+
+    const regularTasks = orders.map((order) => {
       const items = (order.items && order.items.length > 0) ? order.items : [];
       const firstItem = items[0] || {};
       const seller = firstItem.seller_id || {};
@@ -88,9 +103,13 @@ export const getDeliveryTasks = async (req, res) => {
         sellerPhone,
         sellerAddress,
 
-        // OTPs
+        // OTPs & Location Arrival States
         pickup_otp: order.pickup_otp || '4821',
+        pickup_otp_released: Boolean(order.pickup_otp_released),
+        pickup_driver_arrived_at: order.pickup_driver_arrived_at || null,
         delivery_otp: order.delivery_otp || '7412',
+        delivery_otp_released: Boolean(order.delivery_otp_released),
+        delivery_driver_arrived_at: order.delivery_driver_arrived_at || null,
 
         // Items & Payouts
         books: items.map(it => it.title || 'Academic Book'),
@@ -106,10 +125,137 @@ export const getDeliveryTasks = async (req, res) => {
       };
     });
 
+    const returnTasks = returnOrders.map((ro) => {
+      const items = (ro.items && ro.items.length > 0) ? ro.items : [];
+      const customerName = ro.buyer_id?.firstName ? `${ro.buyer_id.firstName} ${ro.buyer_id.lastName || ''}`.trim() : (ro.buyer_id?.name || 'Customer');
+      const address = ro.delivery_address_id ?
+        `${ro.delivery_address_id.address || ''}, ${ro.delivery_address_id.city || ''}, ${ro.delivery_address_id.state || ''} - ${ro.delivery_address_id.pincode || ''}`
+        : 'Customer Return Address';
+
+      return {
+        _id: ro.order_id,
+        return_id: ro._id,
+        order_number: ro.order_number,
+        stage: 'RETURN_PICKUP',
+        type: 'Customer Return Collection',
+        order_status: 'RETURN_REQUESTED',
+        return_status: ro.return_status,
+        payment_method: ro.refund_method,
+        payment_status: ro.refund_status,
+        total_amount: ro.refund_amount,
+        amountToCollect: 0,
+        customerName,
+        phone: ro.buyer_id?.phone || 'Not provided',
+        address,
+        sellerName: 'Customer Return',
+        sellerPhone: ro.buyer_id?.phone || '',
+        sellerAddress: address,
+        return_reason: ro.return_reason,
+        return_comments: ro.return_comments,
+        refund_method: ro.refund_method,
+        refund_upi_id: ro.refund_upi_id,
+        refund_amount: ro.refund_amount,
+        pickup_otp: ro.return_otp,
+        pickup_otp_released: Boolean(ro.return_otp_released),
+        pickup_driver_arrived_at: ro.driver_arrived_at,
+        books: items.map(it => it.title || 'Returned Book'),
+        booksCount: items.length || 1,
+        driver_payout_amount: 50,
+        distance: 'Return Cluster Route',
+        eta: new Date(Date.now() + 3600000),
+        createdAt: ro.createdAt
+      };
+    });
+
+    const tasks = [...regularTasks, ...returnTasks];
+
     res.json({
       success: true,
       count: tasks.length,
       data: tasks
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Delivery agent signals arrival at Reseller Pickup point (Unlocks Pickup OTP for Seller)
+// @route   POST /api/delivery/tasks/:orderId/arrive-pickup
+export const arriveAtPickupLocation = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const order = await Order.findById(orderId).populate('items.seller_id');
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    order.pickup_otp_released = true;
+    order.pickup_driver_arrived_at = new Date();
+    await order.save();
+
+    const firstItem = order.items?.[0] || {};
+    const sellerId = firstItem.seller_id?._id || firstItem.seller_id;
+    if (sellerId) {
+      try {
+        await Notification.create({
+          user_id: sellerId,
+          title: `📍 Delivery Agent Arrived at Your Location!`,
+          message: `The delivery agent has arrived to collect "${firstItem.title || 'your book'}". Your Pickup OTP is: ${order.pickup_otp}. Please hand over the book and share this OTP to receive your payout.`,
+          type: 'ORDER_UPDATE',
+          is_read: false
+        });
+      } catch (nErr) {}
+    }
+
+    res.json({
+      success: true,
+      message: `Arrival recorded! Pickup OTP (${order.pickup_otp}) unlocked and sent to the reseller seller.`,
+      data: {
+        order_number: order.order_number,
+        pickup_otp_released: true,
+        pickup_driver_arrived_at: order.pickup_driver_arrived_at
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Delivery agent signals arrival at Customer Doorstep (Unlocks Delivery OTP for Customer)
+// @route   POST /api/delivery/tasks/:orderId/arrive-delivery
+export const arriveAtDeliveryLocation = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const order = await Order.findById(orderId).populate('buyer_id');
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    order.delivery_otp_released = true;
+    order.delivery_driver_arrived_at = new Date();
+    await order.save();
+
+    const buyerId = order.buyer_id?._id || order.buyer_id;
+    if (buyerId) {
+      try {
+        await Notification.create({
+          user_id: buyerId,
+          title: `📍 Delivery Agent is at Your Doorstep!`,
+          message: `Your FINDBOOKS delivery partner has arrived with Order #${order.order_number}. Your Delivery OTP is: ${order.delivery_otp}. Share this code once you verify your package.`,
+          type: 'ORDER_UPDATE',
+          is_read: false
+        });
+      } catch (nErr) {}
+    }
+
+    res.json({
+      success: true,
+      message: `Arrival recorded! Delivery OTP (${order.delivery_otp}) unlocked and sent to the customer.`,
+      data: {
+        order_number: order.order_number,
+        delivery_otp_released: true,
+        delivery_driver_arrived_at: order.delivery_driver_arrived_at
+      }
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -132,7 +278,6 @@ export const updateDeliveryTaskStatus = async (req, res) => {
     const bookTitle = firstItem.title || 'Academic Book';
 
     // 1. RESELLER BOOK COLLECTION (PICKUP OTP VERIFICATION)
-    // 1. RESELLER BOOK COLLECTION (PICKUP OTP VERIFICATION)
     if (status === 'PICKED_UP') {
       const expectedPickupOtp = order.pickup_otp || (order.order_number ? order.order_number.replace(/\D/g, '').slice(-4) : '4821') || '4821';
       const cleanOtp = (otp || '').trim();
@@ -147,6 +292,7 @@ export const updateDeliveryTaskStatus = async (req, res) => {
       // Stage 1 Completed -> Stage 2 Unlocked
       order.collection_status = 'COLLECTED';
       order.collected_at = new Date();
+      order.pickup_otp_released = true;
       order.delivery_status = 'READY_FOR_DISPATCH';
       order.order_status = 'PICKED_UP';
       order.seller_payout_status = 'COMPLETED';
@@ -209,15 +355,18 @@ export const updateDeliveryTaskStatus = async (req, res) => {
       order.delivery_status = 'DELIVERED';
       order.delivered_at = new Date();
       order.order_status = 'DELIVERED';
+      order.delivery_otp_released = true;
       if (order.payment_method === 'COD') {
-        order.payment_status = 'PAID'; // COD payment status becomes completed at delivery
+        order.payment_status = 'COMPLETED'; // COD payment becomes COMPLETED
       }
+      order.seller_payout_status = 'COMPLETED';
       order.driver_payout_status = 'COMPLETED';
       await order.save();
 
-      // Complete delivery & COD transactions
+      // Complete delivery & COD transactions & 85% seller payout ledger entry
       try {
         await completeDeliveryAndCodTransactions(order._id);
+        await completeSellerPayout(order._id);
       } catch (dErr) {
         console.warn('Delivery transaction completion notice:', dErr.message);
       }
@@ -238,7 +387,7 @@ export const updateDeliveryTaskStatus = async (req, res) => {
 
       return res.json({
         success: true,
-        message: `Delivery OTP confirmed! Order #${order.order_number} delivered successfully. Payment status: COMPLETED.`,
+        message: `Delivery OTP confirmed! Order #${order.order_number} delivered successfully. Payment & Seller Payout status: COMPLETED.`,
         data: order
       });
     }
@@ -512,4 +661,327 @@ export const getDeliveryHistory = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+// @desc    Driver deposits collected COD Cash to Platform Bank Balance via Dynamic UPI
+// @route   POST /api/delivery/cod-deposit/upi
+export const depositDriverCodUpi = async (req, res) => {
+  try {
+    const { amount, driver_name = 'Delivery Fleet Partner', upi_ref_id = `UPI-${Date.now()}` } = req.body;
+    const depositAmount = Number(amount);
+
+    if (!depositAmount || depositAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid deposit amount' });
+    }
+
+    // Find all undeposited delivered COD orders
+    const undepositedOrders = await Order.find({
+      order_status: 'DELIVERED',
+      payment_method: 'COD',
+      cod_deposited: { $ne: true }
+    });
+
+    const settledOrderIds = undepositedOrders.map(o => o._id);
+    const settledOrderNumbers = undepositedOrders.map(o => `#${o.order_number}`).join(', ');
+
+    // Mark orders as deposited via UPI
+    if (settledOrderIds.length > 0) {
+      await Order.updateMany(
+        { _id: { $in: settledOrderIds } },
+        { 
+          $set: { 
+            cod_deposited: true, 
+            cod_deposited_at: new Date(),
+            cod_settlement_method: 'UPI_DRIVER'
+          } 
+        }
+      );
+    }
+
+    // Record Platform Credit Ledger Entry for the In-App UPI deposit
+    const txnId = `TXN-COD-DEP-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const depositTxn = await Transaction.create({
+      transaction_id: txnId,
+      recipient_name: 'FINDBOOKS Platform Main Balance',
+      role: 'platform',
+      category: 'PLATFORM_CREDIT',
+      direction: 'CREDIT',
+      amount: depositAmount,
+      currency: 'INR',
+      payment_method: 'UPI',
+      payment_gateway_ref: upi_ref_id,
+      status: 'COMPLETED',
+      statement: `COD Cash Settlement: ₹${depositAmount} deposited to platform by Driver ${driver_name} via In-App UPI (Ref: ${upi_ref_id}). Settled ${settledOrderIds.length} orders (${settledOrderNumbers || 'Direct Balance Clearance'}).`,
+      breakdown: {
+        book_price: depositAmount,
+        platform_commission: 0,
+        seller_earnings: 0,
+        delivery_fee: 0,
+        delivery_earnings: 0
+      },
+      metadata: {
+        driver_name,
+        settled_orders_count: settledOrderIds.length,
+        settled_order_ids: settledOrderIds,
+        settlement_method: 'UPI_DRIVER'
+      }
+    });
+
+    res.json({
+      success: true,
+      message: `₹${depositAmount} COD Cash successfully deposited into FINDBOOKS Platform Balance via UPI!`,
+      data: {
+        transaction_id: txnId,
+        deposited_amount: depositAmount,
+        settled_orders_count: settledOrderIds.length,
+        deposited_at: new Date()
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Central Hub Admin acknowledges physical cash received at EOD shift desk
+// @route   POST /api/delivery/cod-deposit/eod-admin
+export const acknowledgeEodHubCashDeposit = async (req, res) => {
+  try {
+    const { driver_name = 'Delivery Partner', amount, notes = '', admin_name = 'Hub Logistics Manager' } = req.body;
+    const depositAmount = Number(amount);
+
+    if (!depositAmount || depositAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid cash handover amount' });
+    }
+
+    // Find and settle pending delivered COD orders
+    const undepositedOrders = await Order.find({
+      order_status: 'DELIVERED',
+      payment_method: 'COD',
+      cod_deposited: { $ne: true }
+    });
+
+    const settledOrderIds = undepositedOrders.map(o => o._id);
+    const settledOrderNumbers = undepositedOrders.map(o => `#${o.order_number}`).join(', ');
+
+    if (settledOrderIds.length > 0) {
+      await Order.updateMany(
+        { _id: { $in: settledOrderIds } },
+        { 
+          $set: { 
+            cod_deposited: true, 
+            cod_deposited_at: new Date(),
+            cod_settlement_method: 'EOD_HUB_ADMIN'
+          } 
+        }
+      );
+    }
+
+    // Record Platform Cash Drawer Credit Ledger Entry
+    const txnId = `TXN-EOD-CASH-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    await Transaction.create({
+      transaction_id: txnId,
+      recipient_name: 'Central Hub Physical Cash Drawer',
+      role: 'platform',
+      category: 'PLATFORM_CREDIT',
+      direction: 'CREDIT',
+      amount: depositAmount,
+      currency: 'INR',
+      payment_method: 'COD',
+      status: 'COMPLETED',
+      statement: `EOD Physical Cash Handover: ₹${depositAmount} received from Driver ${driver_name} at Central Logistics Hub. Verified by ${admin_name}. ${notes ? `Notes: ${notes}` : ''}`,
+      breakdown: {
+        book_price: depositAmount,
+        platform_commission: 0,
+        seller_earnings: 0,
+        delivery_fee: 0,
+        delivery_earnings: 0
+      },
+      metadata: {
+        driver_name,
+        admin_name,
+        settled_orders_count: settledOrderIds.length,
+        settlement_method: 'EOD_HUB_ADMIN',
+        notes
+      }
+    });
+
+    res.json({
+      success: true,
+      message: `Physical cash handover of ₹${depositAmount} from ${driver_name} acknowledged & credited to Platform Ledger!`,
+      data: {
+        transaction_id: txnId,
+        deposited_amount: depositAmount,
+        settled_orders_count: settledOrderIds.length,
+        acknowledged_by: admin_name
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Get EOD Driver Cash & Task Settlement list for Admin Dashboard
+// @route   GET /api/delivery/eod-settlements
+export const getEodDriverSettlements = async (req, res) => {
+  try {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const deliveredOrders = await Order.find({
+      order_status: 'DELIVERED',
+      delivered_at: { $gte: today }
+    })
+      .populate('delivery_address_id')
+      .populate('items.seller_id', 'firstName lastName name');
+
+    const undepositedCodOrders = await Order.find({
+      order_status: 'DELIVERED',
+      payment_method: 'COD',
+      cod_deposited: { $ne: true }
+    });
+
+    const totalCashInHandPending = undepositedCodOrders.reduce((sum, o) => sum + (o.total_amount || 0), 0);
+
+    // Group by driver (default fleet partner)
+    const settlements = [
+      {
+        driver_id: 'FLEET_PARTNER_01',
+        driver_name: 'Delivery Fleet Partner (Central Hub)',
+        hub_name: 'Central Logistics Hub (Navrangpura)',
+        deliveries_today_count: deliveredOrders.length,
+        cash_to_deposit: totalCashInHandPending,
+        cod_orders_count: undepositedCodOrders.length,
+        earnings_today: deliveredOrders.length * 60,
+        status: totalCashInHandPending > 0 ? 'PENDING_DEPOSIT' : 'ALL_CLEARED'
+      }
+    ];
+
+    res.json({
+      success: true,
+      data: {
+        settlements,
+        total_cash_pending: totalCashInHandPending,
+        total_deliveries_today: deliveredOrders.length
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Driver arrives at Customer address for Return Pickup (Unlocks Return OTP)
+// @route   POST /api/delivery/returns/:returnId/arrive
+export const arriveAtReturnPickup = async (req, res) => {
+  try {
+    const { returnId } = req.params;
+    const returnOrder = await ReturnOrder.findById(returnId).populate('buyer_id');
+    if (!returnOrder) {
+      return res.status(404).json({ success: false, message: 'Return order not found' });
+    }
+
+    returnOrder.return_otp_released = true;
+    returnOrder.driver_arrived_at = new Date();
+    returnOrder.return_status = 'DRIVER_ARRIVED';
+    await returnOrder.save();
+
+    if (returnOrder.buyer_id) {
+      try {
+        await Notification.create({
+          user_id: returnOrder.buyer_id._id || returnOrder.buyer_id,
+          title: `📍 Collection Partner Arrived for Return Pickup!`,
+          message: `The collection partner has arrived to collect your return for Order #${returnOrder.order_number}. Your Return OTP is: ${returnOrder.return_otp}. Share this OTP with the partner to initiate your instant refund of ₹${returnOrder.refund_amount}.`,
+          type: 'ORDER_UPDATE',
+          is_read: false
+        });
+      } catch (nErr) {}
+    }
+
+    res.json({
+      success: true,
+      message: `Arrival recorded! Return OTP (${returnOrder.return_otp}) unlocked for customer.`,
+      data: {
+        order_number: returnOrder.order_number,
+        return_otp_released: true,
+        driver_arrived_at: returnOrder.driver_arrived_at
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Verify Return OTP and Process Instant Refund & Ledger Update
+// @route   POST /api/delivery/returns/:returnId/verify-otp
+export const verifyReturnPickupOtp = async (req, res) => {
+  try {
+    const { returnId } = req.params;
+    const { otp } = req.body;
+
+    if (!otp) {
+      return res.status(400).json({ success: false, message: 'Return OTP is required' });
+    }
+
+    const returnOrder = await ReturnOrder.findById(returnId).populate('buyer_id');
+    if (!returnOrder) {
+      return res.status(404).json({ success: false, message: 'Return order not found' });
+    }
+
+    if (String(returnOrder.return_otp).trim() !== String(otp).trim()) {
+      return res.status(400).json({ success: false, message: 'Invalid Return OTP. Please request the 4-digit code shown on the customer app.' });
+    }
+
+    // 1. Update ReturnOrder Status & Refund Status
+    returnOrder.return_status = 'COLLECTED';
+    returnOrder.collected_at = new Date();
+    returnOrder.refund_status = 'COMPLETED';
+    returnOrder.refund_processed_at = new Date();
+    returnOrder.refund_ref = `TXN-REF-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    await returnOrder.save();
+
+    // 2. Update linked Order status
+    const order = await Order.findById(returnOrder.order_id);
+    if (order) {
+      order.order_status = 'RETURNED';
+      await order.save();
+    }
+
+    // 3. Record Financial Ledger Refund Statement
+    await recordOrderRefundTransaction(returnOrder);
+
+    // 4. Send Customer In-App Notification
+    if (returnOrder.buyer_id) {
+      try {
+        const refundNote = returnOrder.refund_method === 'INSTANT_UPI'
+          ? `Instant UPI Transfer of ₹${returnOrder.refund_amount} sent to ${returnOrder.refund_upi_id}!`
+          : `Refund of ₹${returnOrder.refund_amount} initiated to your original payment source.`;
+
+        await Notification.create({
+          user_id: returnOrder.buyer_id._id || returnOrder.buyer_id,
+          title: `✅ Return Verified & Refund Processed!`,
+          message: `The collection partner has collected your return book for Order #${returnOrder.order_number}. ${refundNote}`,
+          type: 'ORDER_UPDATE',
+          is_read: false
+        });
+      } catch (nErr) {}
+    }
+
+    res.json({
+      success: true,
+      message: `Return collected successfully! Instant refund of ₹${returnOrder.refund_amount} processed and platform ledger debited.`,
+      data: {
+        return_id: returnOrder._id,
+        order_number: returnOrder.order_number,
+        return_status: 'COLLECTED',
+        refund_status: 'COMPLETED',
+        refund_ref: returnOrder.refund_ref,
+        refund_amount: returnOrder.refund_amount,
+        refund_method: returnOrder.refund_method,
+        refund_upi_id: returnOrder.refund_upi_id
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+
 

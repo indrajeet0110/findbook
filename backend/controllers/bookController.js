@@ -323,12 +323,15 @@ export const createBook = async (req, res) => {
       description
     } = req.body;
 
-    const seller_id = req.user ? req.user.id || req.user._id : req.body.seller_id;
-
     const origPrice = Number(original_price) || 500;
     const expPrice = Number(expected_price) || 250;
     const resolvedType = book_type ? book_type.toLowerCase() : 'reseller';
     const resolvedCondition = condition || (resolvedType === 'new' ? 'Brand New' : 'Good');
+
+    // Only assign seller_id for reseller books submitted by users/resellers; admin new books remain platform-owned (null)
+    const seller_id = resolvedType === 'reseller'
+      ? (req.user ? (req.user._id || req.user.id) : (req.body.seller_id || req.headers['x-user-id'] || null))
+      : null;
 
     const newBook = new Book({
       seller_id,
@@ -385,6 +388,11 @@ export const updateBook = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Book not found' });
     }
 
+    // Resell books are student-owned and cannot be edited by Admin
+    if ((book.book_type === 'RESELL' || book.is_resell || book.seller_id) && req.user && req.user.role === 'ADMIN') {
+      return res.status(403).json({ success: false, message: 'Resell books are student-owned and cannot be edited by Admin' });
+    }
+
     // Check ownership if user is not admin
     if (req.user && req.user.role !== 'ADMIN' && book.seller_id && book.seller_id.toString() !== req.user.id) {
       return res.status(403).json({ success: false, message: 'Not authorized to edit this listing' });
@@ -430,6 +438,11 @@ export const deleteBook = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Book not found' });
     }
 
+    // Resell books are student-owned and cannot be deleted by Admin
+    if ((book.book_type === 'RESELL' || book.is_resell || book.seller_id) && req.user && req.user.role === 'ADMIN') {
+      return res.status(403).json({ success: false, message: 'Resell books are student-owned and cannot be deleted by Admin' });
+    }
+
     await BookFilterMapping.deleteMany({ book_id: req.params.id });
     await Book.findByIdAndDelete(req.params.id);
 
@@ -443,14 +456,27 @@ export const deleteBook = async (req, res) => {
 // @route   GET /api/books/seller/my-listings
 export const getMyListings = async (req, res) => {
   try {
-    const userId = req.user ? req.user.id || req.user._id : null;
+    const userId = req.user ? (req.user.id || req.user._id) : (req.headers['x-user-id'] || req.query.seller_id || null);
     if (!userId) {
-      return res.status(401).json({ success: false, message: 'User not authenticated' });
+      return res.json({ success: true, count: 0, data: [] });
+    }
+
+    // Auto-claim any orphaned resell books created with null seller_id
+    try {
+      await Book.updateMany(
+        { $or: [{ seller_id: null }, { seller_id: { $exists: false } }], book_type: { $ne: 'new' } },
+        { $set: { seller_id: userId } }
+      );
+    } catch (e) {
+      console.warn('Orphaned book claim warning:', e.message);
     }
 
     // Platform-dependent new books are not simple user resellings
     const listings = await Book.find({
-      seller_id: userId,
+      $or: [
+        { seller_id: userId },
+        { seller_id: userId.toString() }
+      ],
       book_type: { $ne: 'new' }
     }).sort({ createdAt: -1 });
 

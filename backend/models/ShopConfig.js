@@ -81,7 +81,55 @@ const shopConfigSchema = new mongoose.Schema({
   is_active: {
     type: Boolean,
     default: true
-  }
+  },
+
+  // Customer Inquiries & Contact Messages (Merged for unified configuration & message storage)
+  contact_messages: [
+    {
+      name: {
+        type: String,
+        required: true,
+        trim: true
+      },
+      email: {
+        type: String,
+        required: true,
+        trim: true,
+        lowercase: true
+      },
+      phone: {
+        type: String,
+        trim: true,
+        default: ''
+      },
+      subject: {
+        type: String,
+        required: true,
+        trim: true,
+        default: 'General Inquiry'
+      },
+      category: {
+        type: String,
+        trim: true,
+        default: 'Customer Support'
+      },
+      message: {
+        type: String,
+        required: true,
+        trim: true
+      },
+      status: {
+        type: String,
+        enum: ['PENDING', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'],
+        default: 'PENDING',
+        trim: true
+      },
+      createdAt: {
+        type: Date,
+        default: Date.now
+      }
+    }
+  ]
 }, {
   timestamps: true
 });

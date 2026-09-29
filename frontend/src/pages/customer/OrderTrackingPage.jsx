@@ -352,16 +352,38 @@ export default function OrderTrackingPage() {
             </div>
 
             {/* Handover OTP Box */}
-            <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/20 text-center shrink-0 min-w-[170px] space-y-1">
+            <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/20 text-center shrink-0 min-w-[200px] space-y-1.5">
               <span className="text-[10px] text-[#F39800] font-black uppercase tracking-wider block">
                 DOORSTEP DELIVERY OTP
               </span>
-              <div className="text-3xl font-mono font-black tracking-widest text-white">
-                {rawStatus === 'DELIVERED' ? '- - - -' : handoverOtp}
-              </div>
-              <p className="text-[10px] text-teal-200">
-                {rawStatus === 'DELIVERED' ? 'Delivery verified & completed' : 'Share with courier partner upon arrival'}
-              </p>
+              {rawStatus === 'DELIVERED' ? (
+                <div>
+                  <div className="text-2xl font-mono font-black tracking-widest text-emerald-300">
+                    - - - -
+                  </div>
+                  <p className="text-[10px] text-emerald-200 font-bold">
+                    ✅ Delivery Verified &amp; Completed
+                  </p>
+                </div>
+              ) : order?.delivery_otp_released ? (
+                <div className="space-y-1 animate-pulse">
+                  <div className="text-3xl font-mono font-black tracking-widest text-amber-300 bg-amber-400/20 py-1 rounded-xl border border-amber-400/40">
+                    {handoverOtp}
+                  </div>
+                  <p className="text-[10px] text-amber-200 font-bold flex items-center justify-center gap-1">
+                    <span>📍 Agent Arrived!</span> Share with driver
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <div className="text-xl font-mono font-bold tracking-widest text-slate-300 bg-white/5 py-1 rounded-xl border border-white/10">
+                    🔒 LOCKED
+                  </div>
+                  <p className="text-[10px] text-teal-200/80 leading-tight">
+                    Reveals automatically when delivery partner arrives at your doorstep
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 

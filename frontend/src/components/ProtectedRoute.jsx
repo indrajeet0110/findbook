@@ -56,10 +56,12 @@ export default function ProtectedRoute({
 
       // Avoid loop if already on target path
       if (location.pathname !== targetPath) {
-        showToast(
-          `Access restricted: Redirected to your <strong>${roleLabel}</strong>`,
-          'orange'
-        );
+        setTimeout(() => {
+          showToast(
+            `Access restricted: Redirected to your <strong>${roleLabel}</strong>`,
+            'orange'
+          );
+        }, 0);
         return <Navigate to={targetPath} replace />;
       }
     }

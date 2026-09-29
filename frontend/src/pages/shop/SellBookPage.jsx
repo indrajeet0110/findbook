@@ -352,6 +352,7 @@ export default function SellBookPage() {
     try {
       setIsSubmitting(true);
       const payload = {
+        seller_id: user?._id || user?.id || null,
         title: bookData.title.trim(),
         author_or_publisher: bookData.author_or_publisher.trim(),
         category_id: selectedCategoryId,
@@ -363,7 +364,8 @@ export default function SellBookPage() {
         price_page_image_url: images.price_page_image_url || '',
         status: 'ACTIVE',
         book_type: 'reseller',
-        filter_option_ids: selectedFilterOptionIds
+        filter_option_ids: selectedFilterOptionIds,
+        pickup_address: pickupAddress.formatted_address || [pickupAddress.addressLine1, pickupAddress.addressLine2, pickupAddress.area, pickupAddress.city].filter(Boolean).join(', ')
       };
 
       const res = await authFetch(`${vite_back_url}/api/books`, {
@@ -380,8 +382,8 @@ export default function SellBookPage() {
 
       showToast('🎉 Book listed successfully for sale!', 'teal');
       setTimeout(() => {
-        navigate('/books');
-      }, 1500);
+        navigate('/profile?tab=selling');
+      }, 1200);
     } catch (err) {
       showToast(err.message || 'Failed to list book for sale', 'orange');
     } finally {

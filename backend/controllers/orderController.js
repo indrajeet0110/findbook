@@ -82,21 +82,34 @@ export const createOrder = async (req, res) => {
         seller_name: sellerName
       });
 
-      // Handle stock and old book deletion
+      // Check stock availability
+      if (dbBook) {
+        if (dbBook.stock <= 0 || ['SOLD', 'SOLD_OUT', 'OUT_OF_STOCK', 'INACTIVE'].includes(String(dbBook.status).toUpperCase())) {
+          return res.status(400).json({
+            success: false,
+            message: `"${dbBook.title}" is currently Sold Out. Please remove it from your cart.`
+          });
+        }
+        if (itemType === 'new' && dbBook.stock < qty) {
+          return res.status(400).json({
+            success: false,
+            message: `Only ${dbBook.stock} copies of "${dbBook.title}" available in stock.`
+          });
+        }
+      }
+
+      // Handle stock tracking
       if (dbBook) {
         if (itemType === 'reseller') {
-          // OLD / RESELL BOOK: Automatically deleted from database upon purchase!
-          await Book.findByIdAndDelete(dbBook._id);
-          try {
-            await BookFilterMapping.deleteMany({ book_id: dbBook._id });
-          } catch (delErr) {
-            console.warn('Filter mapping cleanup error:', delErr.message);
-          }
+          // RESELL BOOK: 1-of-1 student listing marked as SOLD
+          dbBook.stock = 0;
+          dbBook.status = 'SOLD';
+          await dbBook.save();
         } else {
-          // NEW BOOK: Decrement stock added and managed by admin
+          // NEW BOOK: Decrement stock managed by inventory
           dbBook.stock = Math.max(0, (dbBook.stock || 1) - qty);
           if (dbBook.stock === 0) {
-            dbBook.status = 'INACTIVE';
+            dbBook.status = 'SOLD_OUT';
           }
           await dbBook.save();
         }
@@ -606,13 +619,12 @@ export const verifyRazorpayPayment = async (req, res) => {
 
         if (dbBook) {
           if (itemType === 'reseller') {
-            await Book.findByIdAndDelete(dbBook._id);
-            try {
-              await BookFilterMapping.deleteMany({ book_id: dbBook._id });
-            } catch (e) {}
+            dbBook.stock = 0;
+            dbBook.status = 'SOLD';
+            await dbBook.save();
           } else {
             dbBook.stock = Math.max(0, (dbBook.stock || 1) - qty);
-            if (dbBook.stock === 0) dbBook.status = 'INACTIVE';
+            if (dbBook.stock === 0) dbBook.status = 'SOLD_OUT';
             await dbBook.save();
           }
         }

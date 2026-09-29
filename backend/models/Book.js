@@ -3,7 +3,8 @@ import mongoose from 'mongoose';
 const bookSchema = new mongoose.Schema({
   seller_id: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'User'
+    ref: 'User',
+    default: null
   },
   category_id: {
     type: mongoose.Schema.Types.ObjectId,
@@ -41,7 +42,7 @@ const bookSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['ACTIVE', 'INACTIVE', 'SOLD'],
+    enum: ['ACTIVE', 'INACTIVE', 'SOLD', 'SOLD_OUT', 'OUT_OF_STOCK'],
     default: 'ACTIVE'
   },
   book_type: {

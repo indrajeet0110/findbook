@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { CheckoutPageSkeleton } from '../../components/skeletons';
+import { clientCache } from '../../utils/cache';
 
 export default function CheckoutPage() {
   const {
@@ -531,6 +532,7 @@ export default function CheckoutPage() {
           createdAt: new Date().toISOString()
         }));
 
+        clientCache.invalidate('books');
         clearCart();
         showToast(`Order <strong>#${orderNumber}</strong> placed successfully via Cash on Delivery! 🚚`, 'teal');
         navigate(`/order/${orderNumber}/tracking`);
@@ -615,6 +617,7 @@ export default function CheckoutPage() {
               createdAt: new Date().toISOString()
             }));
 
+            clientCache.invalidate('books');
             clearCart();
             showToast(`Payment successful! Order <strong>#${orderNumber}</strong> confirmed! 🌟`, 'teal');
             navigate(`/order/${orderNumber}/tracking`);

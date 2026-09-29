@@ -430,6 +430,14 @@ export function AppProvider({ children }) {
       return false;
     }
 
+    // 2. Check stock availability: Block sold-out books
+    const isSoldOut = (book.stock !== undefined && Number(book.stock) <= 0) || 
+                      ['SOLD', 'SOLD_OUT', 'OUT_OF_STOCK', 'INACTIVE'].includes(String(book.status || '').toUpperCase());
+    if (isSoldOut) {
+      showToast(`Sorry, <strong>${book.title || 'this book'}</strong> is Sold Out!`, 'orange');
+      return false;
+    }
+
     const bookId = String(book._id || book.id);
     const itemPrice = Number(book.expected_price ?? book.price ?? 0);
     const origPrice = Number(book.original_price ?? book.orig ?? itemPrice);

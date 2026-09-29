@@ -44,24 +44,24 @@ export default function CategorySubnav() {
   const activeCategoryState = location.state?.category;
 
   return (
-    <nav className="bg-[#08343A] text-slate-200 text-xs border-b border-[#105963]/40 shadow-xs relative z-40">
-      <div className="max-w-[1360px] mx-auto px-4 flex items-center justify-between">
-        <ul className="flex items-center gap-1 sm:gap-2 overflow-x-auto py-1.5 scrollbar-none">
+    <nav className="bg-[#08343A] text-slate-200 text-xs border-b border-[#105963]/40 shadow-xs relative z-40 overflow-hidden">
+      <div className="max-w-[1360px] mx-auto px-2 sm:px-4 flex items-center justify-between">
+        <ul className="flex items-center gap-1 sm:gap-2 overflow-x-auto py-1 sm:py-1.5 scrollbar-none touch-pan-x w-full">
           
           {/* All Books Primary Option */}
-          <li>
+          <li className="shrink-0">
             <button
               onClick={() => {
                 setActiveDropdownId(null);
                 navigate('/books');
               }}
-              className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
                 !activeCategoryState && location.pathname === '/books'
                   ? 'bg-[#105963] text-white shadow-xs'
                   : 'text-white hover:text-[#F39800] hover:bg-white/5'
               }`}
             >
-              <Layers className="w-3.5 h-3.5 text-[#F39800]" />
+              <Layers className="w-3.5 h-3.5 text-[#F39800] shrink-0" />
               <span>All Books</span>
             </button>
           </li>
@@ -78,7 +78,7 @@ export default function CategorySubnav() {
             return (
               <li
                 key={catId}
-                className="relative"
+                className="relative shrink-0"
                 onMouseEnter={() => hasSubcats && setActiveDropdownId(catId)}
                 onMouseLeave={() => setActiveDropdownId(null)}
               >

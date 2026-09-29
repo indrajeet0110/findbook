@@ -50,6 +50,43 @@ export default function DeliveryPartnerPage() {
   const [penaltyPayMethod, setPenaltyPayMethod] = useState('CASH'); // 'CASH' | 'UPI_QR' | 'UNPAID_RECORD_DEBT'
   const [isReportingIssue, setIsReportingIssue] = useState(false);
 
+  // In-App COD Cash UPI Deposit Modal State
+  const [isUpiDepositModalOpen, setIsUpiDepositModalOpen] = useState(false);
+  const [isDepositingUpi, setIsDepositingUpi] = useState(false);
+  const [upiTxnRef, setUpiTxnRef] = useState('');
+
+  // Handle Driver Depositing Collected COD Cash to Platform Balance via UPI
+  const handleDepositUpiToPlatform = async (e) => {
+    e.preventDefault();
+    if (!metrics.cashToDeposit || metrics.cashToDeposit <= 0) {
+      showToast('You have ₹0 cash in hand to deposit', 'orange');
+      return;
+    }
+    setIsDepositingUpi(true);
+    try {
+      const res = await authFetch(`${vite_back_url}/api/delivery/cod-deposit/upi`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: metrics.cashToDeposit,
+          driver_name: metrics.agentName || 'Delivery Partner',
+          upi_ref_id: upiTxnRef.trim() || `UPI-DEP-${Date.now().toString().slice(-6)}`
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Deposit failed');
+
+      showToast(`🎉 ₹${metrics.cashToDeposit} deposited to FINDBOOKS Platform Balance successfully!`, 'teal');
+      setIsUpiDepositModalOpen(false);
+      setUpiTxnRef('');
+      await loadDeliveryData();
+    } catch (err) {
+      showToast(err.message || 'Failed to deposit COD cash via UPI', 'orange');
+    } finally {
+      setIsDepositingUpi(false);
+    }
+  };
+
   // Handle reporting pickup/delivery issue and collecting 15% penalty
   const handleReportIssue = async (e) => {
     e.preventDefault();
@@ -124,39 +161,86 @@ export default function DeliveryPartnerPage() {
     loadDeliveryData();
   }, []);
 
-  // Verify Pickup OTP from Reseller Seller & Collect Book (Debits platform, credits seller payout)
-  const handleVerifyOtpAndCollect = async () => {
+  // Verify Pickup / Return OTP & Collect Book
+  const handleVerifyPickupAndCollect = async () => {
     if (!pickupOtpInput || pickupOtpInput.trim().length < 4) {
-      showToast('Please enter the 4-digit seller pickup OTP', 'orange');
+      showToast('Please enter the 4-digit verification OTP', 'orange');
       return;
     }
 
     try {
       setIsVerifyingPickup(true);
-      const res = await authFetch(`${vite_back_url}/api/delivery/tasks/${selectedTaskForPickup._id}/status`, {
-        method: 'PUT',
+      const isReturn = selectedTaskForPickup.stage === 'RETURN_PICKUP';
+      const endpoint = isReturn
+        ? `${vite_back_url}/api/delivery/returns/${selectedTaskForPickup.return_id}/verify-otp`
+        : `${vite_back_url}/api/delivery/tasks/${selectedTaskForPickup._id}/status`;
+
+      const payload = isReturn
+        ? { otp: pickupOtpInput.trim() }
+        : { status: 'PICKED_UP', otp: pickupOtpInput.trim() };
+
+      const res = await authFetch(endpoint, {
+        method: isReturn ? 'POST' : 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          status: 'PICKED_UP',
-          otp: pickupOtpInput.trim()
-        })
+        body: JSON.stringify(payload)
       });
 
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.message || 'Invalid Pickup OTP', 'orange');
+        showToast(data.message || 'Invalid OTP', 'orange');
         setIsVerifyingPickup(false);
         return;
       }
 
-      showToast(`Book collected for Order <strong>#${selectedTaskForPickup.order_number}</strong>! Seller payout debited from platform.`, 'teal');
+      if (isReturn) {
+        showToast(`Return collected for Order <strong>#${selectedTaskForPickup.order_number}</strong>! Instant refund processed.`, 'teal');
+      } else {
+        showToast(`Book collected for Order <strong>#${selectedTaskForPickup.order_number}</strong>! Seller payout debited from platform.`, 'teal');
+      }
       setSelectedTaskForPickup(null);
       setPickupOtpInput('');
       await loadDeliveryData();
     } catch (err) {
-      showToast('Network error during pickup verification', 'orange');
+      showToast('Network error during verification', 'orange');
     } finally {
       setIsVerifyingPickup(false);
+    }
+  };
+
+  // Driver Signals Arrival at Reseller Pickup Point or Return Address
+  const handleArriveAtPickup = async (task) => {
+    try {
+      const isReturn = task.stage === 'RETURN_PICKUP';
+      const endpoint = isReturn
+        ? `${vite_back_url}/api/delivery/returns/${task.return_id}/arrive`
+        : `${vite_back_url}/api/delivery/tasks/${task._id}/arrive-pickup`;
+
+      const res = await authFetch(endpoint, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to record arrival');
+      
+      const targetParty = isReturn ? 'customer for return OTP' : `seller of Order #${task.order_number}`;
+      showToast(`📍 Arrived at location! OTP unlocked for ${targetParty}`, 'teal');
+      await loadDeliveryData();
+    } catch (err) {
+      showToast(err.message || 'Failed to signal arrival', 'orange');
+    }
+  };
+
+  // Driver Signals Arrival at Customer Doorstep (Unlocks Customer's Delivery OTP)
+  const handleArriveAtDelivery = async (task) => {
+    try {
+      const res = await authFetch(`${vite_back_url}/api/delivery/tasks/${task._id}/arrive-delivery`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to record arrival');
+      showToast(`📍 Arrived at Customer Doorstep! Delivery OTP unlocked for buyer of Order #${task.order_number}`, 'teal');
+      await loadDeliveryData();
+    } catch (err) {
+      showToast(err.message || 'Failed to signal delivery arrival', 'orange');
     }
   };
 
@@ -479,20 +563,31 @@ export default function DeliveryPartnerPage() {
                       lng: hubLng,
                       lat: hubLat,
                       label: '🏢 Central Logistics Hub',
+                      type: 'HUB',
                       color: '#0B444C',
-                      popup: '🏬 <b>FINDBOOKS Central Logistics Hub</b><br/>Navrangpura, Ahmedabad'
+                      popup: '🏬 <b>FINDBOOKS Central Logistics Hub</b><br/>Navrangpura, Ahmedabad<br/><span style="color:#0B444C;font-weight:bold;">Fleet Dispatch Headquarters</span>'
                     },
                     ...deliveryTasks.map((t) => {
+                      const isReturn = t.stage === 'RETURN_PICKUP';
                       const isPickup = t.stage === 'PICKUP';
                       const seed = ((t.order_number || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0) % 50) / 1000;
-                      const lng = isPickup ? (72.5400 + seed * 0.03) : (72.5200 + seed * 0.05);
-                      const lat = isPickup ? (23.0300 + seed * 0.03) : (23.0150 + seed * 0.04);
+                      const lng = isPickup ? (72.5400 + seed * 0.03) : isReturn ? (72.5600 + seed * 0.02) : (72.5200 + seed * 0.05);
+                      const lat = isPickup ? (23.0300 + seed * 0.03) : isReturn ? (23.0450 + seed * 0.02) : (23.0150 + seed * 0.04);
+                      
+                      const type = isReturn ? 'RETURN' : isPickup ? 'PICKUP' : 'DROP';
+                      const label = isReturn ? `🔄 Return: #${t.order_number}` : isPickup ? `📚 Pickup: #${t.order_number}` : `🏠 Drop: #${t.order_number}`;
+                      const color = isReturn ? '#7C3AED' : isPickup ? '#F59E0B' : '#2563EB';
+                      const popup = isReturn
+                        ? `<b>🔄 Customer 7-Day Return Pickup</b><br/>Order: <b>#${t.order_number}</b><br/>Customer: <b>${t.customerName}</b><br/>Address: ${t.address}<br/>Reason: ${t.return_reason}<br/><span style="color:#7C3AED;font-weight:bold;">${t.refund_method === 'INSTANT_UPI' ? 'Instant UPI Refund: ₹' + t.total_amount : 'Gateway Refund: ₹' + t.total_amount}</span>`
+                        : `<b>${isPickup ? '📚 Reseller Book Collection' : '🏠 Customer Doorstep Delivery'}</b><br/>Order: <b>#${t.order_number}</b><br/>${isPickup ? `Seller: <b>${t.sellerName}</b>` : `Customer: <b>${t.customerName}</b>`}<br/>Location: ${isPickup ? t.sellerAddress : t.address}<br/>${t.payment_method === 'COD' && !isPickup ? `<span style="color:#e11d48;font-weight:bold;">Collect Cash: ₹${t.total_amount}</span>` : '<span style="color:#059669;font-weight:bold;">Prepaid Online</span>'}`;
+
                       return {
                         lng,
                         lat,
-                        label: `${isPickup ? '📦 Pickup' : '🚀 Drop'}: #${t.order_number}`,
-                        color: isPickup ? '#F39800' : '#2563EB',
-                        popup: `<b>${isPickup ? '📦 Reseller Book Collection' : '🚀 Customer Doorstep Delivery'}</b><br/>Order: <b>#${t.order_number}</b><br/>${isPickup ? `Seller: <b>${t.sellerName}</b>` : `Customer: <b>${t.customerName}</b>`}<br/>Location: ${isPickup ? t.sellerAddress : t.address}<br/>${t.payment_method === 'COD' && !isPickup ? `<span style="color:#e11d48;font-weight:bold;">Collect Cash: ₹${t.total_amount}</span>` : '<span style="color:#059669;font-weight:bold;">Prepaid Online</span>'}`
+                        type,
+                        label,
+                        color,
+                        popup
                       };
                     })
                   ];
@@ -573,13 +668,16 @@ export default function DeliveryPartnerPage() {
                     return true;
                   })
                   .map((task) => {
-                    const isPickupStage = task.stage === 'PICKUP' || task.order_status === 'PLACED' || task.order_status === 'CONFIRMED';
+                    const isReturnStage = task.stage === 'RETURN_PICKUP';
+                    const isPickupStage = task.stage === 'PICKUP' || task.order_status === 'PLACED' || task.order_status === 'CONFIRMED' || isReturnStage;
 
                     return (
                     <div
-                      key={task._id}
+                      key={task._id || task.return_id}
                       className={`p-5 rounded-2xl border transition flex flex-col justify-between space-y-4 ${
-                        isPickupStage
+                        isReturnStage
+                          ? 'border-purple-300 bg-purple-50/30 hover:border-purple-500'
+                          : isPickupStage
                           ? 'border-amber-200 bg-amber-50/20 hover:border-amber-400/60'
                           : 'border-slate-200 bg-slate-50/40 hover:border-[#0B444C]/40'
                       }`}
@@ -590,9 +688,13 @@ export default function DeliveryPartnerPage() {
                           <div className="flex items-center gap-2">
                             <span className="font-mono font-black text-sm text-[#0B444C]">{task.order_number}</span>
                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                              isPickupStage ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-sky-100 text-sky-800'
+                              isReturnStage
+                                ? 'bg-purple-100 text-purple-900 border border-purple-300'
+                                : isPickupStage
+                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                : 'bg-sky-100 text-sky-800'
                             }`}>
-                              {isPickupStage ? '📦 Stage 1: Reseller Pickup' : '🚚 Stage 2: Customer Delivery'}
+                              {isReturnStage ? '🔄 7-Day Return Pickup' : isPickupStage ? '📦 Stage 1: Reseller Pickup' : '🚚 Stage 2: Customer Delivery'}
                             </span>
                           </div>
                           <span className="text-xs font-semibold text-slate-500 flex items-center gap-1">
@@ -601,7 +703,23 @@ export default function DeliveryPartnerPage() {
                         </div>
 
                         {/* Location Details based on Stage */}
-                        {isPickupStage ? (
+                        {isReturnStage ? (
+                          <div className="flex items-start justify-between gap-2 p-3 bg-purple-50/70 rounded-xl border border-purple-200">
+                            <div className="space-y-0.5">
+                              <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-800 block">Collect Return from Customer</span>
+                              <h4 className="font-bold text-slate-900 text-sm">{task.customerName}</h4>
+                              <p className="text-xs text-slate-600 leading-snug">{task.address}</p>
+                              <p className="text-[11px] font-bold text-purple-900 pt-0.5">Reason: {task.return_reason}</p>
+                            </div>
+                            <a
+                              href={`tel:${task.phone}`}
+                              className="p-2 bg-purple-100 text-purple-900 hover:bg-purple-200 rounded-xl border border-purple-300 transition shrink-0"
+                              title="Call Customer"
+                            >
+                              <Phone className="w-4 h-4" />
+                            </a>
+                          </div>
+                        ) : isPickupStage ? (
                           <div className="flex items-start justify-between gap-2 p-3 bg-amber-50/60 rounded-xl border border-amber-200">
                             <div className="space-y-0.5">
                               <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 block">Pickup from Reseller Seller</span>
@@ -640,7 +758,14 @@ export default function DeliveryPartnerPage() {
                             <strong className="text-slate-800 truncate max-w-[180px]">{task.books?.join(', ') || 'Academic Book'}</strong>
                           </div>
 
-                          {isPickupStage ? (
+                          {isReturnStage ? (
+                            <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                              <span className="text-slate-500 font-medium">Customer Instant Refund:</span>
+                              <span className="font-black text-purple-800 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
+                                {task.refund_method === 'INSTANT_UPI' ? `₹${task.refund_amount} via Instant UPI (${task.refund_upi_id})` : `₹${task.refund_amount} via Online Gateway`}
+                              </span>
+                            </div>
+                          ) : isPickupStage ? (
                             <div className="flex items-center justify-between pt-1 border-t border-slate-100">
                               <span className="text-slate-500 font-medium">Seller Payout (on Pickup OTP):</span>
                               <span className="font-black text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
@@ -694,16 +819,26 @@ export default function DeliveryPartnerPage() {
                           </button>
 
                           {isPickupStage ? (
-                            <button
-                              onClick={() => {
-                                setSelectedTaskForPickup(task);
-                                setPickupOtpInput('');
-                              }}
-                              className="py-2 px-3 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
-                            >
-                              <KeyRound className="w-3.5 h-3.5" />
-                              <span>Verify Pickup OTP</span>
-                            </button>
+                            !task.pickup_otp_released ? (
+                              <button
+                                onClick={() => handleArriveAtPickup(task)}
+                                className="py-2 px-3 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                              >
+                                <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                                <span>I Arrived at Pickup</span>
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => {
+                                  setSelectedTaskForPickup(task);
+                                  setPickupOtpInput('');
+                                }}
+                                className="py-2 px-3 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5 ring-2 ring-amber-400/50"
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                                <span>Verify Pickup OTP</span>
+                              </button>
+                            )
                           ) : task.order_status === 'PICKED_UP' ? (
                             <button
                               onClick={() => handleStartDelivery(task)}
@@ -712,13 +847,21 @@ export default function DeliveryPartnerPage() {
                               <Truck className="w-3.5 h-3.5" />
                               <span>Out for Delivery</span>
                             </button>
+                          ) : !task.delivery_otp_released ? (
+                            <button
+                              onClick={() => handleArriveAtDelivery(task)}
+                              className="py-2 px-3 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                            >
+                              <MapPin className="w-3.5 h-3.5 text-emerald-400" />
+                              <span>I Arrived at Doorstep</span>
+                            </button>
                           ) : (
                             <button
                               onClick={() => {
                                 setSelectedTaskForDelivery(task);
                                 setOtpInput('');
                               }}
-                              className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                              className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5 ring-2 ring-emerald-400/50"
                             >
                               <KeyRound className="w-3.5 h-3.5" />
                               <span>Verify Delivery OTP</span>
@@ -802,23 +945,66 @@ export default function DeliveryPartnerPage() {
         {/* ================= TAB 3: COD CASH MANAGEMENT ================= */}
         {activeTab === 'cod' && (
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-            <div className="border-b border-slate-100 pb-3">
-              <h3 className="font-extrabold text-base text-slate-900">Cash on Delivery (COD) Deposit Ledger</h3>
-              <p className="text-xs text-slate-500">Track and deposit all cash collected from doorstep deliveries</p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-3">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">Cash on Delivery (COD) Deposit Ledger</h3>
+                <p className="text-xs text-slate-500">Reconcile doorstep cash collections and deposit directly into Platform Balance</p>
+              </div>
+              {metrics.cashToDeposit > 0 && (
+                <button
+                  onClick={() => {
+                    setUpiTxnRef(`UPI-${Date.now().toString().slice(-6)}`);
+                    setIsUpiDepositModalOpen(true);
+                  }}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <span>Deposit ₹{metrics.cashToDeposit} via UPI</span>
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2">
-                <div className="text-xs font-bold text-amber-800">CASH IN BAG TO DEPOSIT</div>
+              <div className="p-5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-bold text-amber-800">CASH IN BAG TO DEPOSIT</div>
+                  <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${metrics.cashToDeposit > 0 ? 'bg-amber-200 text-amber-900' : 'bg-emerald-100 text-emerald-800'}`}>
+                    {metrics.cashToDeposit > 0 ? 'UNSETTLED CASH' : 'ALL SETTLED'}
+                  </span>
+                </div>
                 <div className="text-3xl font-black text-amber-950">₹{metrics.cashToDeposit}</div>
-                <p className="text-xs text-amber-700">Please hand over all collected cash at South Delhi Central Hub before 08:00 PM.</p>
+                <p className="text-xs text-amber-800 leading-snug">
+                  Transfer this amount via UPI anytime to clear your cash-in-hand balance and avoid shift clearance delays.
+                </p>
+                {metrics.cashToDeposit > 0 ? (
+                  <button
+                    onClick={() => {
+                      setUpiTxnRef(`UPI-${Date.now().toString().slice(-6)}`);
+                      setIsUpiDepositModalOpen(true);
+                    }}
+                    className="w-full py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <span>⚡ Deposit Now via UPI / QR</span>
+                  </button>
+                ) : (
+                  <div className="text-xs font-bold text-emerald-700 flex items-center gap-1 bg-emerald-50 p-2 rounded-xl border border-emerald-200">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span>Great job! All COD cash has been deposited to Platform.</span>
+                  </div>
+                )}
               </div>
 
-              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                <div className="font-bold text-slate-800">Hub Handover Details</div>
-                <div className="text-slate-600">Location: <strong>{metrics.hubName}</strong></div>
-                <div className="text-slate-600">Hub Incharge: <strong>Rajesh Sharma (+91 98110 22334)</strong></div>
-                <div className="text-slate-600">Operating Hours: <strong>08:00 AM &ndash; 08:30 PM</strong></div>
+              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+                <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#0B444C]" />
+                  <span>Physical EOD Hub Handover Alternative</span>
+                </div>
+                <div className="text-slate-600">Central Hub: <strong>{metrics.hubName}</strong></div>
+                <div className="text-slate-600">Hub Desk Incharge: <strong>Logistics Shift Manager</strong></div>
+                <div className="text-slate-600">Cash Acceptance: <strong>08:00 AM &ndash; 08:30 PM Daily</strong></div>
+                <div className="p-2.5 bg-white rounded-xl border border-slate-200/80 text-[11px] text-slate-500">
+                  💡 <strong>Tip:</strong> If you hand over physical cash at the hub, the Hub Manager will acknowledge the deposit on the Admin Logistics Terminal.
+                </div>
               </div>
             </div>
           </div>
@@ -1162,6 +1348,87 @@ export default function DeliveryPartnerPage() {
         </div>
       )}
 
+      {/* ================= 4. IN-APP COD CASH UPI DEPOSIT MODAL ================= */}
+      {isUpiDepositModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                  <DollarSign className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 text-sm">Deposit Cash to Platform</h3>
+                  <p className="text-[10px] text-slate-500">Instant UPI Bank Settlement</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsUpiDepositModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleDepositUpiToPlatform} className="space-y-4 text-xs">
+              <div className="p-3.5 bg-emerald-50/70 rounded-xl border border-emerald-200 text-center space-y-1">
+                <span className="text-[10px] font-bold text-emerald-800 uppercase block">Deposit Amount</span>
+                <span className="text-3xl font-black text-emerald-950">₹{metrics.cashToDeposit}</span>
+                <p className="text-[11px] text-emerald-800">
+                  Scan the UPI QR below using GPay / PhonePe / Paytm to transfer to Platform Main Account.
+                </p>
+              </div>
+
+              {/* Dynamic Platform UPI QR */}
+              <div className="bg-slate-950 p-4 rounded-xl text-center space-y-2 border border-slate-800">
+                <div className="w-32 h-32 mx-auto bg-white p-2 rounded-lg flex items-center justify-center">
+                  <div className="border-2 border-dashed border-slate-700 w-full h-full flex flex-col items-center justify-center text-[9px] font-mono text-slate-800">
+                    <span className="font-black">FINDBOOKS UPI</span>
+                    <span className="text-xs font-bold text-emerald-700">₹{metrics.cashToDeposit}</span>
+                    <span className="text-[8px] text-slate-400">findbooks@okaxis</span>
+                  </div>
+                </div>
+                <div className="text-[11px] font-mono text-emerald-300">
+                  VPA: <strong className="text-white">findbooks.platform@okaxis</strong>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 block text-xs">
+                  UPI Transaction ID / Ref # (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 409281729012"
+                  value={upiTxnRef}
+                  onChange={(e) => setUpiTxnRef(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:border-[#0B444C] focus:outline-none text-slate-900 font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsUpiDepositModalOpen(false)}
+                  className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isDepositingUpi}
+                  className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{isDepositingUpi ? 'Processing...' : `Confirm ₹${metrics.cashToDeposit} Deposit`}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }
+

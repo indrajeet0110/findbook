@@ -1,8 +1,33 @@
-import ContactMessage from '../models/ContactMessage.js';
+import ShopConfig from '../models/ShopConfig.js';
+
+// Helper to get or initialize the platform's ShopConfig document
+const getOrCreateShopConfig = async () => {
+  let config = await ShopConfig.findOne({ is_active: true });
+  if (!config) {
+    config = await ShopConfig.findOne();
+  }
+  if (!config) {
+    config = await ShopConfig.create({
+      shop_name: 'FINDBOOKS Central Hub',
+      address_line: 'Near University Ground, Navrangpura',
+      area: 'Navrangpura',
+      city: 'Ahmedabad',
+      state: 'Gujarat',
+      pincode: '380009',
+      latitude: 23.0373,
+      longitude: 72.5524,
+      contact_messages: []
+    });
+  }
+  if (!Array.isArray(config.contact_messages)) {
+    config.contact_messages = [];
+  }
+  return config;
+};
 
 /**
- * @desc    Create / Submit a contact message inquiry
- * @route   POST /api/contact OR POST /api/contact-messages OR POST /api/contact/create
+ * @desc    Create / Submit a contact message inquiry (stored in ShopConfig)
+ * @route   POST /api/contact OR POST /api/contact-messages
  * @access  Public
  */
 export const createContactMessage = async (req, res) => {
@@ -25,17 +50,23 @@ export const createContactMessage = async (req, res) => {
       });
     }
 
-    const newMessage = new ContactMessage({
+    const config = await getOrCreateShopConfig();
+
+    const newMessage = {
       name: name.trim(),
       email: email.trim().toLowerCase(),
-      phone: phone ? phone.trim() : undefined,
+      phone: phone ? phone.trim() : '',
       subject: subject ? subject.trim() : 'General Inquiry',
       category: category ? category.trim() : 'Customer Support',
       message: message.trim(),
-      status: 'PENDING'
-    });
+      status: 'PENDING',
+      createdAt: new Date()
+    };
 
-    const saved = await newMessage.save();
+    config.contact_messages.unshift(newMessage);
+    await config.save();
+
+    const saved = config.contact_messages[0];
 
     res.status(201).json({
       success: true,
@@ -54,29 +85,33 @@ export const createContactMessage = async (req, res) => {
 export const submitContact = createContactMessage;
 
 /**
- * @desc    Get all contact messages (with optional status & search query filters)
+ * @desc    Get all contact messages from ShopConfig (with optional status & search filters)
  * @route   GET /api/contact OR GET /api/contact-messages
  * @access  Public / Admin
  */
 export const getContactMessages = async (req, res) => {
   try {
     const { status, search } = req.query;
-    let query = {};
+    const config = await getOrCreateShopConfig();
+
+    let messages = config.contact_messages || [];
 
     if (status && status !== 'ALL') {
-      query.status = status.toUpperCase();
+      messages = messages.filter(m => String(m.status).toUpperCase() === status.toUpperCase());
     }
 
-    if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { subject: { $regex: search, $options: 'i' } },
-        { message: { $regex: search, $options: 'i' } }
-      ];
+    if (search && String(search).trim()) {
+      const q = String(search).trim().toLowerCase();
+      messages = messages.filter(m => 
+        (m.name && m.name.toLowerCase().includes(q)) ||
+        (m.email && m.email.toLowerCase().includes(q)) ||
+        (m.subject && m.subject.toLowerCase().includes(q)) ||
+        (m.message && m.message.toLowerCase().includes(q))
+      );
     }
 
-    const messages = await ContactMessage.find(query).sort({ createdAt: -1 });
+    // Sort descending by creation date
+    messages.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 
     res.json({
       success: true,
@@ -93,18 +128,21 @@ export const getContactMessages = async (req, res) => {
 };
 
 /**
- * @desc    Get single contact message by ID
+ * @desc    Get single contact message by ID from ShopConfig
  * @route   GET /api/contact/:id
  */
 export const getContactMessageById = async (req, res) => {
   try {
-    const message = await ContactMessage.findById(req.params.id);
+    const config = await getOrCreateShopConfig();
+    const message = config.contact_messages.id(req.params.id);
+
     if (!message) {
-      return res.status(400).json({
+      return res.status(404).json({
         success: false,
         message: 'Contact message not found'
       });
     }
+
     res.json({
       success: true,
       data: message
@@ -118,7 +156,7 @@ export const getContactMessageById = async (req, res) => {
 };
 
 /**
- * @desc    Update contact message status
+ * @desc    Update contact message status in ShopConfig
  * @route   PATCH /api/contact/:id/status
  */
 export const updateContactMessageStatus = async (req, res) => {
@@ -133,23 +171,23 @@ export const updateContactMessageStatus = async (req, res) => {
       });
     }
 
-    const updated = await ContactMessage.findByIdAndUpdate(
-      req.params.id,
-      { status: status.toUpperCase() },
-      { new: true }
-    );
+    const config = await getOrCreateShopConfig();
+    const message = config.contact_messages.id(req.params.id);
 
-    if (!updated) {
+    if (!message) {
       return res.status(404).json({
         success: false,
         message: 'Contact message not found'
       });
     }
 
+    message.status = status.toUpperCase();
+    await config.save();
+
     res.json({
       success: true,
       message: `Status updated to ${status.toUpperCase()}`,
-      data: updated
+      data: message
     });
   } catch (error) {
     res.status(500).json({
@@ -160,18 +198,24 @@ export const updateContactMessageStatus = async (req, res) => {
 };
 
 /**
- * @desc    Delete a contact message
+ * @desc    Delete a contact message from ShopConfig
  * @route   DELETE /api/contact/:id
  */
 export const deleteContactMessage = async (req, res) => {
   try {
-    const deleted = await ContactMessage.findByIdAndDelete(req.params.id);
-    if (!deleted) {
+    const config = await getOrCreateShopConfig();
+    const message = config.contact_messages.id(req.params.id);
+
+    if (!message) {
       return res.status(404).json({
         success: false,
         message: 'Contact message not found'
       });
     }
+
+    config.contact_messages.pull(req.params.id);
+    await config.save();
+
     res.json({
       success: true,
       message: 'Contact message deleted successfully'

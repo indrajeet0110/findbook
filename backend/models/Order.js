@@ -62,14 +62,43 @@ const orderSchema = new mongoose.Schema({
     default: () => Math.floor(1000 + Math.random() * 9000).toString(),
     trim: true
   },
+  pickup_otp_released: {
+    type: Boolean,
+    default: false
+  },
+  pickup_driver_arrived_at: {
+    type: Date,
+    default: null
+  },
   delivery_otp: {
     type: String,
     default: () => Math.floor(1000 + Math.random() * 9000).toString(),
     trim: true
   },
+  delivery_otp_released: {
+    type: Boolean,
+    default: false
+  },
+  delivery_driver_arrived_at: {
+    type: Date,
+    default: null
+  },
   delivered_at: {
     type: Date,
     default: null
+  },
+  cod_deposited: {
+    type: Boolean,
+    default: false
+  },
+  cod_deposited_at: {
+    type: Date,
+    default: null
+  },
+  cod_settlement_method: {
+    type: String,
+    enum: ['NONE', 'UPI_DRIVER', 'EOD_HUB_ADMIN', 'NET_OFF'],
+    default: 'NONE'
   },
   delivery_eta: {
     type: Date,
@@ -191,6 +220,17 @@ const orderSchema = new mongoose.Schema({
   },
   rated_at: {
     type: Date
+  },
+
+  // Reference to ReturnOrder Schema (Separated for clean modular architecture)
+  return_order_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'ReturnOrder',
+    default: null
+  },
+  is_return_requested: {
+    type: Boolean,
+    default: false
   }
 }, {
   timestamps: true

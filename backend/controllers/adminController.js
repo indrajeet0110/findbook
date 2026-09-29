@@ -2,7 +2,7 @@ import User from '../models/User.js';
 import Book from '../models/Book.js';
 import Order from '../models/Order.js';
 import Category from '../models/Category.js';
-import ContactMessage from '../models/ContactMessage.js';
+import ShopConfig from '../models/ShopConfig.js';
 
 // @desc    Get aggregate KPI dashboard metrics directly from MongoDB
 // @route   GET /api/admin/metrics
@@ -13,8 +13,12 @@ export const getAdminMetrics = async (req, res) => {
     const activeListings = await Book.countDocuments({ status: 'ACTIVE' });
     const totalOrders = await Order.countDocuments();
     const totalCategories = await Category.countDocuments();
-    const totalInquiries = await ContactMessage.countDocuments();
-    const pendingInquiries = await ContactMessage.countDocuments({ status: 'PENDING' });
+    
+    // Read inquiries from ShopConfig
+    const shopConfig = await ShopConfig.findOne();
+    const allInquiries = shopConfig?.contact_messages || [];
+    const totalInquiries = allInquiries.length;
+    const pendingInquiries = allInquiries.filter(m => String(m.status).toUpperCase() === 'PENDING').length;
 
     // Calculate total revenue from paid orders
     const paidOrders = await Order.find({ payment_status: 'PAID' });

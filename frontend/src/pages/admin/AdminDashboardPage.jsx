@@ -5,6 +5,7 @@ import { contactService } from '../../services';
 import { cachedFetch, clientCache } from '../../utils/cache';
 import TomTomMap from '../../components/TomTomMap';
 import BrandLogo from '../../components/BrandLogo';
+import { AdminDashboardSkeleton } from '../../components/skeletons';
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -88,6 +89,8 @@ export default function AdminDashboardPage() {
   const [transactionsList, setTransactionsList] = useState([]);
   const [transactionSummary, setTransactionSummary] = useState({ total_platform_credit: 0, total_seller_payouts: 0, total_delivery_payouts: 0, total_platform_commission: 0, total_refunds: 0 });
   const [txnFilterCategory, setTxnFilterCategory] = useState('ALL');
+  const [eodSettlements, setEodSettlements] = useState([]);
+  const [isAcknowledgingCash, setIsAcknowledgingCash] = useState(false);
 
   // Loading States
   const [isLoading, setIsLoading] = useState(true);
@@ -210,7 +213,8 @@ export default function AdminDashboardPage() {
             return await r.json();
           } catch (e) { return { success: false }; }
         })(),
-        authFetch(`${vite_back_url}/api/transactions`).then(r => r.ok ? r.json() : null).catch(() => null)
+        authFetch(`${vite_back_url}/api/transactions`).then(r => r.ok ? r.json() : null).catch(() => null),
+        authFetch(`${vite_back_url}/api/delivery/eod-settlements`).then(r => r.ok ? r.json() : null).catch(() => null)
       ]);
 
       if (metricsRes.status === 'fulfilled' && metricsRes.value?.data) {
@@ -263,6 +267,9 @@ export default function AdminDashboardPage() {
       if (txnRes.status === 'fulfilled' && txnRes.value) {
         setTransactionsList(txnRes.value.data || []);
         if (txnRes.value.summary) setTransactionSummary(txnRes.value.summary);
+      }
+      if (settlementsRes?.status === 'fulfilled' && settlementsRes.value?.data?.settlements) {
+        setEodSettlements(settlementsRes.value.data.settlements);
       }
     } catch (err) {
       console.warn('Failed to load full admin data:', err);
@@ -422,6 +429,35 @@ export default function AdminDashboardPage() {
       setDriverPayouts(prev => prev.map(p => p.driver_id === payout.driver_id ? { ...p, payout_status: 'TRANSFERRED' } : p));
     } catch (err) {
       showToast('Failed to initiate payout transfer', 'orange');
+    }
+  };
+
+  const handleAcknowledgeHubCash = async (settlement) => {
+    if (!settlement.cash_to_deposit || settlement.cash_to_deposit <= 0) {
+      showToast('No pending cash in hand to settle for this driver', 'orange');
+      return;
+    }
+    try {
+      setIsAcknowledgingCash(true);
+      const res = await authFetch(`${vite_back_url}/api/delivery/cod-deposit/eod-admin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          driver_name: settlement.driver_name,
+          amount: settlement.cash_to_deposit,
+          admin_name: `${user?.firstName || 'Admin'} ${user?.lastName || ''}`.trim() || 'Hub Logistics Manager',
+          notes: 'EOD Physical Cash Desk Handover verified at Central Hub'
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to acknowledge deposit');
+
+      showToast(`✅ Physical Cash Handover of ₹${settlement.cash_to_deposit} from ${settlement.driver_name} acknowledged & credited to Platform Ledger!`, 'teal');
+      await loadData();
+    } catch (err) {
+      showToast(err.message || 'Failed to acknowledge physical cash handover', 'orange');
+    } finally {
+      setIsAcknowledgingCash(false);
     }
   };
 
@@ -791,6 +827,10 @@ export default function AdminDashboardPage() {
   };
 
   const handleOpenEditBook = async (book) => {
+    if ((book.book_type || 'reseller').toLowerCase() !== 'new') {
+      showToast('Resell books are student-owned and cannot be edited by Admin.', 'orange');
+      return;
+    }
     setEditingBook(book);
     let selectedOptions = [];
     let detectedSubId = book.subcategory_id?._id || book.subcategory_id || '';
@@ -872,6 +912,10 @@ export default function AdminDashboardPage() {
   };
 
   const handleDeleteBook = async (book) => {
+    if ((book.book_type || 'reseller').toLowerCase() !== 'new') {
+      showToast('Resell books are student-owned and cannot be deleted by Admin.', 'orange');
+      return;
+    }
     if (!window.confirm(`Are you sure you want to delete "${book.title}"?`)) return;
     try {
       await fetch(`${vite_back_url}/api/books/${book._id || book.id}`, { method: 'DELETE' });
@@ -884,8 +928,302 @@ export default function AdminDashboardPage() {
   };
 
   const handleExportPDF = () => {
-    showToast('Exporting <strong>Admin Report (PDF)</strong>...', 'teal');
-    window.print();
+    showToast('Generating <strong>Official Financial PDF Statement</strong>...', 'teal');
+
+    const generatedAt = new Date().toLocaleString('en-IN', {
+      day: '2-digit', month: 'short', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', hour12: true
+    });
+    const docRef = `FIN-${Date.now().toString().slice(-8)}`;
+
+    let reportTitle = 'Financial Ledger & Cashflow Statement';
+    let subtitle = 'Platform Transactions, Seller Disbursals, Driver Fees & Refunds Audit';
+    let tableHtml = '';
+
+    if (activeTab === 'transactions') {
+      reportTitle = 'Transaction & Payouts Ledger Statement';
+      subtitle = 'Complete chronological record of credits, debit payouts, and commissions';
+      
+      const rows = transactionsList.map((t, idx) => `
+        <tr style="border-bottom: 1px solid #e2e8f0; font-size: 11px;">
+          <td style="padding: 8px; text-align: center; color: #64748b;">${idx + 1}</td>
+          <td style="padding: 8px; font-family: monospace; font-size: 10px; color: #334155;">${t.transaction_id || '—'}</td>
+          <td style="padding: 8px; font-weight: 600; color: #0f172a;">
+            ${t.statement || '—'}
+            ${t.recipient_name ? `<div style="font-size: 9px; color: #64748b; font-weight: normal;">To: ${t.recipient_name}</div>` : ''}
+          </td>
+          <td style="padding: 8px; text-transform: uppercase; font-size: 10px; font-weight: bold; color: #475569;">
+            ${(t.category || '').replace(/_/g, ' ')}
+          </td>
+          <td style="padding: 8px; text-align: center; font-weight: 600; color: #334155;">${t.role || '—'}</td>
+          <td style="padding: 8px; text-align: right; font-weight: 800; color: ${t.direction === 'CREDIT' ? '#059669' : '#dc2626'};">
+            ${t.direction === 'CREDIT' ? '+' : '-'}₹${(t.amount || 0).toLocaleString()}
+          </td>
+          <td style="padding: 8px; text-align: center;">
+            <span style="display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 9px; font-weight: 800; background-color: ${t.status === 'COMPLETED' ? '#d1fae5' : '#fef3c7'}; color: ${t.status === 'COMPLETED' ? '#065f46' : '#92400e'};">
+              ${t.status || 'PENDING'}
+            </span>
+          </td>
+          <td style="padding: 8px; font-family: monospace; font-size: 10px; color: #64748b;">${t.order_number || '—'}</td>
+          <td style="padding: 8px; font-size: 10px; color: #64748b; white-space: nowrap;">
+            ${t.createdAt ? new Date(t.createdAt).toLocaleDateString('en-IN') : '—'}
+          </td>
+        </tr>
+      `).join('');
+
+      tableHtml = `
+        <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
+          <thead>
+            <tr style="background-color: #0f172a; color: #ffffff; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px;">
+              <th style="padding: 9px 8px; text-align: center; width: 30px;">#</th>
+              <th style="padding: 9px 8px; text-align: left;">Txn Ref</th>
+              <th style="padding: 9px 8px; text-align: left;">Description / Statement</th>
+              <th style="padding: 9px 8px; text-align: left;">Category</th>
+              <th style="padding: 9px 8px; text-align: center;">Role</th>
+              <th style="padding: 9px 8px; text-align: right;">Amount (INR)</th>
+              <th style="padding: 9px 8px; text-align: center;">Status</th>
+              <th style="padding: 9px 8px; text-align: left;">Order #</th>
+              <th style="padding: 9px 8px; text-align: left;">Date</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows || '<tr><td colspan="9" style="padding: 20px; text-align: center; color: #94a3b8;">No transaction records available.</td></tr>'}
+          </tbody>
+        </table>
+      `;
+    } else if (activeTab === 'returns') {
+      reportTitle = 'Returns & Refunds Financial Audit';
+      subtitle = 'Detailed audit log of processed customer returns, UPI transfers & Razorpay reversals';
+      
+      const rows = returnsList.map((ret, idx) => `
+        <tr style="border-bottom: 1px solid #e2e8f0; font-size: 11px;">
+          <td style="padding: 8px; text-align: center; color: #64748b;">${idx + 1}</td>
+          <td style="padding: 8px; font-family: monospace; font-size: 10px; font-weight: bold; color: #0f172a;">${ret.order_number || '—'}</td>
+          <td style="padding: 8px; color: #334155; font-weight: 600;">
+            ${ret.buyer_id?.firstName ? `${ret.buyer_id.firstName} ${ret.buyer_id.lastName || ''}` : 'Customer'}
+            <div style="font-size: 9px; color: #64748b;">${ret.buyer_id?.phone || ret.buyer_id?.email || ''}</div>
+          </td>
+          <td style="padding: 8px; color: #475569; font-size: 10px;">${ret.return_reason || 'Return / Replacement'}</td>
+          <td style="padding: 8px; text-align: center; font-size: 10px; font-weight: bold; color: #0B444C;">
+            ${ret.refund_method || 'INSTANT_UPI'}
+          </td>
+          <td style="padding: 8px; font-family: monospace; font-size: 10px; color: #64748b;">${ret.refund_upi_id || '—'}</td>
+          <td style="padding: 8px; text-align: right; font-weight: 800; color: #dc2626;">
+            ₹${(ret.refund_amount || ret.total_amount || 0).toLocaleString()}
+          </td>
+          <td style="padding: 8px; text-align: center;">
+            <span style="display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 9px; font-weight: 800; background-color: ${ret.order_status === 'RETURNED' ? '#d1fae5' : '#fee2e2'}; color: ${ret.order_status === 'RETURNED' ? '#065f46' : '#991b1b'};">
+              ${ret.order_status || 'RETURN_REQUESTED'}
+            </span>
+          </td>
+        </tr>
+      `).join('');
+
+      tableHtml = `
+        <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
+          <thead>
+            <tr style="background-color: #0f172a; color: #ffffff; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px;">
+              <th style="padding: 9px 8px; text-align: center; width: 30px;">#</th>
+              <th style="padding: 9px 8px; text-align: left;">Order #</th>
+              <th style="padding: 9px 8px; text-align: left;">Customer</th>
+              <th style="padding: 9px 8px; text-align: left;">Return Reason</th>
+              <th style="padding: 9px 8px; text-align: center;">Refund Method</th>
+              <th style="padding: 9px 8px; text-align: left;">UPI / Channel</th>
+              <th style="padding: 9px 8px; text-align: right;">Refund Amount</th>
+              <th style="padding: 9px 8px; text-align: center;">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows || '<tr><td colspan="8" style="padding: 20px; text-align: center; color: #94a3b8;">No returns or refund records found.</td></tr>'}
+          </tbody>
+        </table>
+      `;
+    } else {
+      // reports tab
+      reportTitle = 'Executive Financial & Performance Report';
+      subtitle = 'Comprehensive summary of marketplace sales volume, gross merchandise value & net margins';
+      
+      tableHtml = `
+        <div style="margin-top: 15px; display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+          <div style="border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; background-color: #f8fafc;">
+            <div style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 10px; border-bottom: 1px solid #cbd5e1; padding-bottom: 5px;">
+              Revenue & Disbursal Breakdown
+            </div>
+            <table style="width: 100%; font-size: 11px;">
+              <tr><td style="padding: 4px 0; color: #64748b;">Gross Paid Sales:</td><td style="text-align: right; font-weight: bold; color: #0f172a;">₹${(adminMetrics.totalRevenue || 0).toLocaleString()}</td></tr>
+              <tr><td style="padding: 4px 0; color: #64748b;">Seller Disbursals (85%):</td><td style="text-align: right; font-weight: bold; color: #0284c7;">₹${(transactionSummary.total_seller_payouts || Math.round((adminMetrics.totalRevenue || 0) * 0.85)).toLocaleString()}</td></tr>
+              <tr><td style="padding: 4px 0; color: #64748b;">Delivery Driver Fees:</td><td style="text-align: right; font-weight: bold; color: #d97706;">₹${(transactionSummary.total_delivery_payouts || 0).toLocaleString()}</td></tr>
+              <tr><td style="padding: 4px 0; color: #64748b;">Platform Net Commission (15%):</td><td style="text-align: right; font-weight: bold; color: #7c3aed;">₹${(transactionSummary.total_platform_commission || Math.round((adminMetrics.totalRevenue || 0) * 0.15)).toLocaleString()}</td></tr>
+              <tr><td style="padding: 4px 0; color: #64748b;">Refunds / Reversals:</td><td style="text-align: right; font-weight: bold; color: #dc2626;">-₹${(transactionSummary.total_refunds || 0).toLocaleString()}</td></tr>
+            </table>
+          </div>
+
+          <div style="border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; background-color: #f8fafc;">
+            <div style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 10px; border-bottom: 1px solid #cbd5e1; padding-bottom: 5px;">
+              Operational Volume & Health
+            </div>
+            <table style="width: 100%; font-size: 11px;">
+              <tr><td style="padding: 4px 0; color: #64748b;">Total Orders Placed:</td><td style="text-align: right; font-weight: bold; color: #0f172a;">${adminMetrics.totalOrders || ordersList.length} orders</td></tr>
+              <tr><td style="padding: 4px 0; color: #64748b;">Active Books in Catalog:</td><td style="text-align: right; font-weight: bold; color: #0f172a;">${adminMetrics.activeListings || booksList.length} titles</td></tr>
+              <tr><td style="padding: 4px 0; color: #64748b;">Registered Marketplace Users:</td><td style="text-align: right; font-weight: bold; color: #0f172a;">${adminMetrics.totalUsers || usersList.length} users</td></tr>
+              <tr><td style="padding: 4px 0; color: #64748b;">Resolved Support Inquiries:</td><td style="text-align: right; font-weight: bold; color: #059669;">${contactMessages.filter(m => m.status === 'RESOLVED').length} of ${contactMessages.length}</td></tr>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    const printContent = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8">
+        <title>FINDBOOKS - ${reportTitle}</title>
+        <style>
+          @page {
+            size: A4 portrait;
+            margin: 12mm 15mm;
+          }
+          * {
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+          }
+          body {
+            color: #0f172a;
+            background: #ffffff;
+            margin: 0;
+            padding: 0;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          .header-box {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            border-bottom: 2px solid #0B444C;
+            padding-bottom: 12px;
+            margin-bottom: 15px;
+          }
+          .brand-title {
+            font-size: 22px;
+            font-weight: 900;
+            color: #0B444C;
+            letter-spacing: -0.5px;
+            margin: 0;
+          }
+          .brand-sub {
+            font-size: 10px;
+            font-weight: 700;
+            color: #F39800;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-top: 2px;
+          }
+          .doc-meta {
+            text-align: right;
+            font-size: 10px;
+            color: #64748b;
+          }
+          .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            margin-bottom: 15px;
+          }
+          .kpi-card {
+            border: 1px solid #e2e8f0;
+            background-color: #f8fafc;
+            border-radius: 6px;
+            padding: 10px;
+          }
+          .kpi-label {
+            font-size: 9px;
+            font-weight: 800;
+            text-transform: uppercase;
+            color: #64748b;
+          }
+          .kpi-val {
+            font-size: 16px;
+            font-weight: 900;
+            color: #0f172a;
+            margin-top: 3px;
+          }
+          .footer-sign {
+            margin-top: 30px;
+            padding-top: 15px;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 9px;
+            color: #64748b;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="header-box">
+          <div>
+            <h1 class="brand-title">FINDBOOKS</h1>
+            <div class="brand-sub">Platform Financial Ledger &amp; Audit Report</div>
+            <div style="font-size: 14px; font-weight: 800; color: #1e293b; margin-top: 6px;">${reportTitle}</div>
+            <div style="font-size: 10px; color: #64748b;">${subtitle}</div>
+          </div>
+          <div class="doc-meta">
+            <div><strong>Ref ID:</strong> ${docRef}</div>
+            <div><strong>Generated:</strong> ${generatedAt}</div>
+            <div><strong>Auditor:</strong> Admin Console (Live Sync)</div>
+            <div><strong>Currency:</strong> INR (₹)</div>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Gross Revenue (Paid)</div>
+            <div class="kpi-val" style="color: #059669;">₹${(adminMetrics.totalRevenue || 0).toLocaleString()}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Seller Disbursals</div>
+            <div class="kpi-val" style="color: #0284c7;">₹${(transactionSummary.total_seller_payouts || 0).toLocaleString()}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Driver Payouts</div>
+            <div class="kpi-val" style="color: #d97706;">₹${(transactionSummary.total_delivery_payouts || 0).toLocaleString()}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Platform Commission</div>
+            <div class="kpi-val" style="color: #7c3aed;">₹${(transactionSummary.total_platform_commission || 0).toLocaleString()}</div>
+          </div>
+        </div>
+
+        ${tableHtml}
+
+        <div class="footer-sign">
+          <div>
+            <strong>FINDBOOKS Technologies Pvt. Ltd.</strong> · Verified Digital Ledger Export · Confidential
+          </div>
+          <div>
+            Generated by System at ${generatedAt} · Page 1 of 1
+          </div>
+        </div>
+
+        <script>
+          window.onload = function() {
+            window.focus();
+            window.print();
+          };
+        </script>
+      </body>
+      </html>
+    `;
+
+    const printWindow = window.open('', '_blank', 'width=950,height=750');
+    if (printWindow) {
+      printWindow.document.open();
+      printWindow.document.write(printContent);
+      printWindow.document.close();
+    } else {
+      window.print();
+    }
   };
 
   const navItems = [
@@ -1085,12 +1423,14 @@ export default function AdminDashboardPage() {
               />
             </div>
 
-            <button
-              onClick={handleExportPDF}
-              className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition cursor-pointer flex items-center gap-2 shadow-sm"
-            >
-              <Download className="w-3.5 h-3.5 text-slate-500" /> Export PDF
-            </button>
+            {['transactions', 'returns', 'reports'].includes(activeTab) && (
+              <button
+                onClick={handleExportPDF}
+                className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition cursor-pointer flex items-center gap-2 shadow-sm"
+              >
+                <Download className="w-3.5 h-3.5 text-slate-500" /> Export PDF
+              </button>
+            )}
           </div>
         </header>
 
@@ -1723,27 +2063,47 @@ export default function AdminDashboardPage() {
                               {book.original_price && (
                                 <div className="text-[10px] text-slate-400 line-through">₹{book.original_price}</div>
                               )}
+                              <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                                Qty: <span className={Number(book.stock !== undefined ? book.stock : 1) <= 0 ? 'text-rose-600 font-bold' : 'text-slate-800 font-bold'}>{book.stock !== undefined ? book.stock : ((book.book_type || 'reseller').toLowerCase() === 'new' ? 10 : 1)}</span>
+                              </div>
                             </td>
                             <td className="px-3">
-                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                                book.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                              }`}>
-                                {book.status}
-                              </span>
+                              {Number(book.stock !== undefined ? book.stock : 1) <= 0 || ['SOLD', 'SOLD_OUT', 'OUT_OF_STOCK'].includes(String(book.status || '').toUpperCase()) ? (
+                                <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 border border-rose-200 inline-block">
+                                  SOLD OUT
+                                </span>
+                              ) : (
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                  book.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                                }`}>
+                                  {book.status}
+                                </span>
+                              )}
                             </td>
                             <td className="px-3 text-right space-x-1 whitespace-nowrap">
-                              <button
-                                onClick={() => handleOpenEditBook(book)}
-                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-[11px] cursor-pointer"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                onClick={() => handleDeleteBook(book)}
-                                className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg font-bold text-[11px] cursor-pointer"
-                              >
-                                Delete
-                              </button>
+                              {(book.book_type || 'reseller').toLowerCase() === 'new' ? (
+                                <>
+                                  <button
+                                    onClick={() => handleOpenEditBook(book)}
+                                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-[11px] cursor-pointer transition"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteBook(book)}
+                                    className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg font-bold text-[11px] cursor-pointer transition"
+                                  >
+                                    Delete
+                                  </button>
+                                </>
+                              ) : (
+                                <span 
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 bg-slate-100/70 border border-slate-200 px-2 py-0.5 rounded-md select-none" 
+                                  title="Resell books are student-owned and managed directly by the seller"
+                                >
+                                  <Shield className="w-3 h-3 text-amber-500" /> Seller Managed
+                                </span>
+                              )}
                             </td>
                           </tr>
                         );
@@ -2399,6 +2759,84 @@ export default function AdminDashboardPage() {
                             className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg cursor-pointer transition text-[11px]"
                           >
                             Transfer ₹{driver.total_payout_inr}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* End-of-Day (EOD) Driver COD Cash Settlements & Platform Clearance */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                    <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                      <IndianRupee className="w-4 h-4 text-emerald-600" />
+                      End-of-Day (EOD) Driver COD Cash Settlements &amp; Platform Ledger Clearance
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-500 pt-0.5">
+                    Physical cash collected by delivery boys at customer doorsteps must be handed in at Central Hub desk or deposited via In-App UPI to credit the Platform Ledger.
+                  </p>
+                </div>
+                <span className="text-xs font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-xl self-start sm:self-auto">
+                  Hub Cash Drawer: Active
+                </span>
+              </div>
+
+              {eodSettlements.length === 0 ? (
+                <div className="py-6 text-center text-slate-400 text-xs italic">
+                  No active driver cash settlements pending today.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {eodSettlements.map((st) => (
+                    <div key={st.driver_id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3.5">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h4 className="font-bold text-xs text-slate-900">{st.driver_name}</h4>
+                          <span className="text-[11px] text-slate-500 font-mono">{st.hub_name}</span>
+                        </div>
+                        <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full ${
+                          st.status === 'ALL_CLEARED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'
+                        }`}>
+                          {st.status === 'ALL_CLEARED' ? '✅ ALL CASH SETTLED' : '⚠️ CASH IN HAND PENDING'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-[11px] bg-white p-3 rounded-xl border border-slate-200/80">
+                        <div>
+                          <span className="text-slate-400 text-[10px] block font-bold">DELIVERIES TODAY</span>
+                          <span className="font-extrabold text-slate-800">{st.deliveries_today_count} orders</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 text-[10px] block font-bold">COD ORDERS</span>
+                          <span className="font-extrabold text-slate-800">{st.cod_orders_count} cash drops</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 text-[10px] block font-bold">CASH IN HAND</span>
+                          <span className={`font-black text-sm ${st.cash_to_deposit > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                            ₹{st.cash_to_deposit}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1 text-xs">
+                        <span className="text-[11px] text-slate-500">
+                          {st.cash_to_deposit > 0 ? 'Awaiting Hub cash handover or In-App UPI transfer' : 'All collected cash has reached Platform Balance'}
+                        </span>
+                        {st.cash_to_deposit > 0 && (
+                          <button
+                            onClick={() => handleAcknowledgeHubCash(st)}
+                            disabled={isAcknowledgingCash}
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-xs transition cursor-pointer shrink-0 disabled:opacity-50 flex items-center gap-1"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>{isAcknowledgingCash ? 'Logging...' : `Acknowledge ₹${st.cash_to_deposit} Cash`}</span>
                           </button>
                         )}
                       </div>
