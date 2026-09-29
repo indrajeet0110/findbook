@@ -418,8 +418,12 @@ export default function AdminDashboardPage() {
     try {
       const payload = {
         driver_id: payout.driver_id,
+        driver_name: payout.driver_name,
         amount: payout.total_payout_inr,
-        upi_id: payout.upi_id
+        upi_id: payout.upi_id,
+        total_distance_km: payout.total_distance_km,
+        stops_completed: payout.stops_completed,
+        breakdown: payout.breakdown
       };
       let res = await fetch(`${vite_back_url}/api/hub/eod-payouts/transfer`, {
         method: 'POST',
@@ -437,6 +441,12 @@ export default function AdminDashboardPage() {
       if (!res.ok) throw new Error(data.message);
       showToast(data.message, 'teal');
       setDriverPayouts(prev => prev.map(p => p.driver_id === payout.driver_id ? { ...p, payout_status: 'TRANSFERRED' } : p));
+      
+      // Auto-refresh transaction ledger so debit statement is immediately visible
+      authFetch(`${vite_back_url}/api/transactions`).then(r => r.ok ? r.json() : null).then(txns => {
+        if (txns?.data) setTransactionsList(txns.data);
+        if (txns?.summary) setTransactionSummary(txns.summary);
+      }).catch(() => {});
     } catch (err) {
       showToast('Failed to initiate payout transfer', 'orange');
     }

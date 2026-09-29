@@ -648,6 +648,18 @@ export const getDeliveryHistory = async (req, res) => {
       .sort({ updatedAt: -1, createdAt: -1 })
       .limit(50);
 
+    // Fetch real driver payout transactions for these delivered orders
+    const orderIds = orders.map(o => o._id);
+    const driverPayoutTxns = await Transaction.find({
+      order_id: { $in: orderIds },
+      category: 'DELIVERY_PAYOUT'
+    }).lean();
+
+    const payoutMap = new Map();
+    driverPayoutTxns.forEach(t => {
+      payoutMap.set(String(t.order_id), t.amount);
+    });
+
     const history = orders.map((order) => {
       const items = (order.items && order.items.length > 0) ? order.items : [];
       const firstItem = items[0] || {};
@@ -655,6 +667,8 @@ export const getDeliveryHistory = async (req, res) => {
 
       const sellerName = firstItem.seller_name || (seller.firstName ? `${seller.firstName} ${seller.lastName || ''}`.trim() : 'Campus Reseller');
       const sellerAddress = firstItem.pickup_address || seller.address || 'Campus Hub Pickup Point';
+
+      const realDriverPayout = payoutMap.get(String(order._id)) || order.driver_payout_amount || Math.round(Math.max(35, (order.total_amount || 0) * 0.1) * 0.75);
 
       return {
         _id: order._id,
@@ -664,6 +678,8 @@ export const getDeliveryHistory = async (req, res) => {
         payment_method: order.payment_method || 'COD',
         payment_status: order.payment_status || 'COMPLETED',
         total_amount: order.total_amount,
+        amount: order.total_amount,
+        customer: order.buyer_id?.firstName ? `${order.buyer_id.firstName} ${order.buyer_id.lastName || ''}`.trim() : (order.buyer_id?.name || 'Customer'),
         customerName: order.buyer_id?.firstName ? `${order.buyer_id.firstName} ${order.buyer_id.lastName || ''}`.trim() : (order.buyer_id?.name || 'Customer'),
         phone: order.buyer_id?.phone || 'Not provided',
         address: order.delivery_address_id ? 
@@ -673,8 +689,10 @@ export const getDeliveryHistory = async (req, res) => {
         sellerAddress,
         books: items.map(it => it.title || 'Academic Book'),
         booksCount: items.length || 1,
-        driver_payout_amount: order.driver_payout_amount || 60,
+        driver_payout_amount: realDriverPayout,
+        driver_payout: realDriverPayout,
         completed_at: order.delivered_at || order.updatedAt,
+        deliveredAt: order.delivered_at || order.updatedAt,
         collection_issue: order.collection_issue || null,
         createdAt: order.createdAt
       };
@@ -858,10 +876,6 @@ export const acknowledgeEodHubCashDeposit = async (req, res) => {
       message: `Physical cash handover of ₹${depositAmount} from ${driver_name} acknowledged & credited to Platform Ledger!`,
       data: {
         deposited_amount: depositAmount,
-        settled_orders_count: settledOrderIds.length,
-        acknowledged_by: admin_name
-      }
-    });
         settled_orders_count: settledOrderIds.length,
         acknowledged_by: admin_name
       }
