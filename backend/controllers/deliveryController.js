@@ -10,6 +10,7 @@ import {
   recordSellerPenaltyTransaction,
   recordOrderRefundTransaction
 } from './transactionController.js';
+import { resolveAreaCoords } from './hubController.js';
 
 // @desc    Get delivery agent KPI metrics strictly from live MongoDB data
 // @route   GET /api/delivery/metrics
@@ -89,6 +90,12 @@ export const getDeliveryTasks = async (req, res) => {
       const isPickupDone = order.collection_status === 'COLLECTED' || order.pickup_verified_at || ['PICKED_UP', 'DISPATCHED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(order.order_status) || order.delivery_status === 'ASSIGNED' || order.delivery_status === 'OUT_FOR_DELIVERY';
       const isPickupStage = hasResellItems && !isPureNewBook && !isPickupDone && (order.order_status === 'PLACED' || order.order_status === 'CONFIRMED' || order.collection_status === 'ASSIGNED');
 
+      const deliveryResolved = resolveAreaCoords(order.delivery_address_id, order.buyer_id?.firstName || 'Ahmedabad Customer');
+      const sellerResolved = resolveAreaCoords(
+        typeof sellerAddress === 'object' ? sellerAddress : { address: sellerAddress },
+        sellerName
+      );
+
       return {
         _id: order._id,
         order_number: order.order_number,
@@ -106,12 +113,18 @@ export const getDeliveryTasks = async (req, res) => {
         address: order.delivery_address_id ? 
           `${order.delivery_address_id.address || ''}, ${order.delivery_address_id.city || ''}, ${order.delivery_address_id.state || ''} - ${order.delivery_address_id.pincode || ''}`
           : 'Delivery Address Pending',
+        delivery_address_id: order.delivery_address_id,
+        delivery_address: order.delivery_address_id,
+        longitude: order.delivery_address_id?.longitude || order.delivery_location?.longitude || deliveryResolved.lon,
+        latitude: order.delivery_address_id?.latitude || order.delivery_location?.latitude || deliveryResolved.lat,
         landmark: '',
 
         // Seller details for Book Collection
         sellerName,
         sellerPhone,
         sellerAddress,
+        seller_longitude: seller.longitude || order.collection_location?.longitude || sellerResolved.lon,
+        seller_latitude: seller.latitude || order.collection_location?.latitude || sellerResolved.lat,
 
         // OTPs & Location Arrival States
         pickup_otp: order.pickup_otp || '4821',
@@ -141,6 +154,7 @@ export const getDeliveryTasks = async (req, res) => {
       const address = ro.delivery_address_id ?
         `${ro.delivery_address_id.address || ''}, ${ro.delivery_address_id.city || ''}, ${ro.delivery_address_id.state || ''} - ${ro.delivery_address_id.pincode || ''}`
         : 'Customer Return Address';
+      const returnResolved = resolveAreaCoords(ro.delivery_address_id, customerName);
 
       return {
         _id: ro.order_id,
@@ -157,6 +171,10 @@ export const getDeliveryTasks = async (req, res) => {
         customerName,
         phone: ro.buyer_id?.phone || 'Not provided',
         address,
+        delivery_address_id: ro.delivery_address_id,
+        delivery_address: ro.delivery_address_id,
+        longitude: ro.delivery_address_id?.longitude || returnResolved.lon,
+        latitude: ro.delivery_address_id?.latitude || returnResolved.lat,
         sellerName: 'Customer Return',
         sellerPhone: ro.buyer_id?.phone || '',
         sellerAddress: address,

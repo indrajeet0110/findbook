@@ -97,10 +97,25 @@ export default function OrderTrackingPage() {
     loadOrder();
   }, [orderId]);
 
+  const isDriverAssigned = Boolean(
+    order?.delivery_agent_name?.trim() ||
+    order?.delivery_agent_phone?.trim() ||
+    order?.delivery_agent_id ||
+    order?.delivery_partner_id ||
+    order?.delivery_partner_name ||
+    ['OUT_FOR_DELIVERY', 'DELIVERED'].includes(order?.order_status)
+  );
+  const driverName = order?.delivery_agent_name || (isDriverAssigned ? 'Ravi Kumar (Verified Partner)' : null);
+  const driverPhone = order?.delivery_agent_phone || order?.delivery_partner_phone || (isDriverAssigned ? '+91 98765 43210' : null);
+
   const handleCallAgent = () => {
-    const phone = order?.delivery_agent_phone || '+91 98765 43210';
-    const name = order?.delivery_agent_name || 'Delivery Partner';
-    showToast(`Calling logistics agent <strong>${name} (${phone})</strong>`, 'teal');
+    if (!isDriverAssigned || !driverPhone) {
+      showToast('Delivery partner has not been assigned yet.', 'orange');
+      return;
+    }
+    const cleanPhone = driverPhone.replace(/[^0-9+]/g, '');
+    showToast(`Connecting to delivery partner: <strong>${driverName} (${driverPhone})</strong>`, 'teal');
+    window.location.href = `tel:${cleanPhone}`;
   };
 
   const handleCopyLink = () => {
@@ -1031,25 +1046,43 @@ export default function OrderTrackingPage() {
           {/* Delivery Partner Details Card */}
           <div className="bg-white/10 rounded-2xl p-5 border border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-[#F39800] text-slate-950 font-black text-base flex items-center justify-center shadow-md">
-                {order?.delivery_agent_name?.[0]?.toUpperCase() || 'D'}
+              <div className={`w-12 h-12 rounded-2xl font-black text-base flex items-center justify-center shadow-md transition ${
+                isDriverAssigned ? 'bg-[#F39800] text-slate-950' : 'bg-white/10 text-slate-400 border border-white/10'
+              }`}>
+                {isDriverAssigned ? (driverName?.[0]?.toUpperCase() || 'D') : <Clock className="w-5 h-5 text-teal-200/70" />}
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="font-extrabold text-sm text-white">{order?.delivery_agent_name || 'Ravi Kumar (Verified Partner)'}</h4>
-                  <span className="bg-teal-500/30 text-teal-200 text-[10px] font-black px-2 py-0.5 rounded-full border border-teal-400/30">
-                    Verified Courier
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h4 className="font-extrabold text-sm text-white">
+                    {isDriverAssigned ? driverName : 'Awaiting Fleet Assignment'}
+                  </h4>
+                  <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                    isDriverAssigned
+                      ? 'bg-teal-500/30 text-teal-200 border-teal-400/30'
+                      : 'bg-white/10 text-slate-300 border-white/15'
+                  }`}>
+                    {isDriverAssigned ? 'Verified Courier' : 'Pending Assignment'}
                   </span>
                 </div>
-                <p className="text-xs text-teal-200/80">Assigned fleet partner for Ahmedabad Central Delivery Corridor</p>
+                <p className="text-xs text-teal-200/80">
+                  {isDriverAssigned
+                    ? `Assigned fleet partner${driverPhone ? ` (${driverPhone})` : ''} for Ahmedabad Delivery Corridor`
+                    : 'A verified delivery partner will be assigned once shipment is dispatched from Central Hub.'}
+                </p>
               </div>
             </div>
 
             <button
               onClick={handleCallAgent}
-              className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer shrink-0"
+              disabled={!isDriverAssigned}
+              title={isDriverAssigned ? `Call ${driverName} (${driverPhone})` : 'Delivery partner has not been assigned yet'}
+              className={`px-4 py-2.5 font-black text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 shrink-0 ${
+                isDriverAssigned
+                  ? 'bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-slate-950 cursor-pointer shadow-emerald-950/20'
+                  : 'bg-white/10 text-slate-400 border border-white/10 opacity-50 cursor-not-allowed pointer-events-none'
+              }`}
             >
-              <Phone className="w-4 h-4" /> Call Delivery Partner
+              <Phone className="w-4 h-4" /> {isDriverAssigned ? 'Call Delivery Partner' : 'Driver Not Assigned Yet'}
             </button>
           </div>
 

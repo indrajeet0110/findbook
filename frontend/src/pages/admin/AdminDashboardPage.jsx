@@ -1888,7 +1888,14 @@ export default function AdminDashboardPage() {
                                 label: `${s.type === 'PICKUP' ? '📦 Pickup' : '🚀 Drop'} #${s.stop_sequence}: ${s.area}`,
                                 color: s.type === 'PICKUP' ? '#F39800' : (idx === activeBatch.stops.length - 1 ? '#E11D48' : '#2563EB'),
                                 popup: `<b>Stop #${s.stop_sequence} (${s.type})</b><br/>${s.book_title}<br/>Area: <b>${s.area}</b><br/>${s.address}<br/><i>${s.step_note || ''}</i>`
-                              }))
+                              })),
+                              ...((assignedDriver || activeBatch.status === 'ASSIGNED') && activeBatch.stops?.length > 0 ? [{
+                                lng: (hubLng + activeBatch.stops[0].longitude) / 2,
+                                lat: (hubLat + activeBatch.stops[0].latitude) / 2,
+                                type: 'DRIVER',
+                                label: `🛵 Live Rider: ${assignedDriver ? `${assignedDriver.firstName} ${assignedDriver.lastName || ''}`.trim() : activeBatch.delivery_partner_name}`,
+                                popup: `<b>🛵 Live Fleet Rider: ${assignedDriver ? `${assignedDriver.firstName} ${assignedDriver.lastName || ''}`.trim() : activeBatch.delivery_partner_name}</b><br/>Vehicle: Hero Electric Scooter<br/>Status: <b>En Route along Corridor</b>`
+                              }] : [])
                             ];
 
                             const center = activeBatch.stops?.[0]?.longitude && activeBatch.stops?.[0]?.latitude
@@ -2018,36 +2025,51 @@ export default function AdminDashboardPage() {
                             
                             {/* AI Route / Driver Column */}
                             <td className="px-3">
-                              {matchedBatch ? (
-                                <div className="space-y-1">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
-                                      🧭 {matchedBatch.batch_id}
-                                    </span>
-                                    <button
-                                      onClick={() => {
-                                        setSelectedBatchForMap(matchedBatch.batch_id);
-                                        setOrdersMapMode('corridor');
-                                        setShowOrdersMap(true);
-                                      }}
-                                      className="text-[9px] font-bold text-teal-700 hover:text-teal-900 underline cursor-pointer"
-                                    >
-                                      View Map
-                                    </button>
+                              {(() => {
+                                const activeDriverName = o.delivery_agent_name || o.collection_agent_name || (matchedBatch?.status === 'ASSIGNED' ? matchedBatch.delivery_partner_name : '') || (assignedDriver?.name || assignedDriver?.firstName);
+                                const isAssigned = Boolean(activeDriverName || matchedBatch?.status === 'ASSIGNED' || ['ASSIGNED', 'DISPATCHED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(o.delivery_status) || ['ASSIGNED', 'COLLECTED'].includes(o.collection_status));
+
+                                return matchedBatch ? (
+                                  <div className="space-y-1">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                                        🧭 {matchedBatch.batch_id}
+                                      </span>
+                                      <button
+                                        onClick={() => {
+                                          setSelectedBatchForMap(matchedBatch.batch_id);
+                                          setOrdersMapMode('corridor');
+                                          setShowOrdersMap(true);
+                                        }}
+                                        className="text-[9px] font-bold text-teal-700 hover:text-teal-900 underline cursor-pointer"
+                                      >
+                                        View Map
+                                      </button>
+                                    </div>
+                                    <div className="text-[10px]">
+                                      {isAssigned ? (
+                                        <span className="text-emerald-700 font-extrabold flex items-center gap-1">
+                                          ✓ Assigned: <strong>{activeDriverName || 'Fleet Partner'}</strong>
+                                        </span>
+                                      ) : (
+                                        <span className="text-amber-600 italic">Driver unassigned</span>
+                                      )}
+                                    </div>
                                   </div>
-                                  <div className="text-[10px] text-slate-500">
-                                    {assignedDriver ? (
-                                      <span className="text-emerald-700 font-bold">🚴 {assignedDriver.firstName}</span>
+                                ) : (
+                                  <div className="space-y-0.5">
+                                    {isAssigned ? (
+                                      <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
+                                        ✓ Assigned: {activeDriverName || 'Fleet Partner'}
+                                      </span>
                                     ) : (
-                                      <span className="text-amber-600 italic">Driver unassigned</span>
+                                      <span className="text-[10px] font-medium text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md">
+                                        📍 Ready for Run
+                                      </span>
                                     )}
                                   </div>
-                                </div>
-                              ) : (
-                                <span className="text-[10px] font-medium text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md">
-                                  📍 Ready for Run
-                                </span>
-                              )}
+                                );
+                              })()}
                             </td>
 
                             <td className="px-3">
@@ -2709,7 +2731,14 @@ export default function AdminDashboardPage() {
                             label: `${s.type === 'PICKUP' ? '📦 Pickup' : '🚀 Drop'} #${s.stop_sequence}: ${s.area}`,
                             color: s.type === 'PICKUP' ? '#F39800' : (idx === activeBatch.stops.length - 1 ? '#E11D48' : '#2563EB'),
                             popup: `<b>Stop #${s.stop_sequence} (${s.type})</b><br/>${s.book_title}<br/>Area: <b>${s.area}</b><br/>${s.address}<br/><i>${s.step_note || ''}</i>`
-                          }))
+                          })),
+                          ...(activeBatch.status === 'ASSIGNED' && activeBatch.stops?.length > 0 ? [{
+                            lng: (hubLng + activeBatch.stops[0].longitude) / 2,
+                            lat: (hubLat + activeBatch.stops[0].latitude) / 2,
+                            type: 'DRIVER',
+                            label: `🛵 Live Rider: ${activeBatch.delivery_partner_name || 'Assigned Driver'}`,
+                            popup: `<b>🛵 Live Fleet Rider: ${activeBatch.delivery_partner_name || 'Assigned Driver'}</b><br/>Status: <b>En Route along Corridor</b>`
+                          }] : [])
                         ];
 
                         const center = activeBatch.stops?.[0]?.longitude && activeBatch.stops?.[0]?.latitude

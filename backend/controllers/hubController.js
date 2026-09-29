@@ -105,6 +105,14 @@ export const AHMEDABAD_AREAS = {
   'maninagar': { lat: 22.9980, lon: 72.6020, name: 'Maninagar', pincode: '380008' },
   'khokhra': { lat: 22.9990, lon: 72.6210, name: 'Khokhra', pincode: '380008' },
   'bapunagar': { lat: 23.0420, lon: 72.6350, name: 'Bapunagar', pincode: '380024' },
+  'hirawadi': { lat: 23.0510, lon: 72.6480, name: 'Hirawadi', pincode: '382345' },
+  'harshad colony': { lat: 23.0495, lon: 72.6450, name: 'Harshad Colony', pincode: '382345' },
+  'jagatnagar': { lat: 23.0470, lon: 72.6420, name: 'Jagatnagar', pincode: '382345' },
+  'saijpur': { lat: 23.0650, lon: 72.6390, name: 'Saijpur Bogha', pincode: '382345' },
+  'saraspur': { lat: 23.0310, lon: 72.6080, name: 'Saraspur', pincode: '380018' },
+  'amraiwadi': { lat: 23.0090, lon: 72.6280, name: 'Amraiwadi', pincode: '380026' },
+  'shahibaug': { lat: 23.0550, lon: 72.5930, name: 'Shahibaug', pincode: '380004' },
+  'kalupur': { lat: 23.0290, lon: 72.5980, name: 'Kalupur', pincode: '380002' },
   'naroda': { lat: 23.0720, lon: 72.6580, name: 'Naroda', pincode: '382330' },
   'nikol': { lat: 23.0490, lon: 72.6680, name: 'Nikol', pincode: '382350' },
   'odhav': { lat: 23.0180, lon: 72.6640, name: 'Odhav', pincode: '382415' },
@@ -112,7 +120,7 @@ export const AHMEDABAD_AREAS = {
 };
 
 // Resolves GPS coordinates for ANY order location dynamically across Ahmedabad city
-function resolveAreaCoords(addressObj, defaultName) {
+export function resolveAreaCoords(addressObj, defaultName) {
   // 1. If explicit GPS latitude & longitude are attached to the order / address, use them directly
   if (addressObj?.latitude && addressObj?.longitude && Number(addressObj.latitude) !== 0) {
     return {

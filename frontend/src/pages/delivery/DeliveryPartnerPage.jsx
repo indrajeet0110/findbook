@@ -19,8 +19,12 @@ export default function DeliveryPartnerPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showTomTomMap, setShowTomTomMap] = useState(true);
+  const [driverGps, setDriverGps] = useState(null);
+  const [isGpsLoading, setIsGpsLoading] = useState(true);
   const [deliveryTasks, setDeliveryTasks] = useState([]);
   const [completedTasks, setCompletedTasks] = useState([]);
+  const [aiBatches, setAiBatches] = useState([]);
+  const [hubConfig, setHubConfig] = useState({ latitude: 23.0373, longitude: 72.5524, formatted_address: 'Navrangpura, Ahmedabad' });
   const [metrics, setMetrics] = useState({
     activeTasks: 0,
     completedToday: 0,
@@ -30,6 +34,48 @@ export default function DeliveryPartnerPage() {
     hubName: user?.hubName || 'Assigned Logistics Hub'
   });
   const [isLoading, setIsLoading] = useState(true);
+
+  // Live Device GPS Tracking for Delivery Partner
+  useEffect(() => {
+    if (!navigator.geolocation) {
+      setIsGpsLoading(false);
+      return;
+    }
+
+    const handleSuccess = (pos) => {
+      const { latitude, longitude, accuracy, heading, speed } = pos.coords;
+      setDriverGps({
+        lat: latitude,
+        lng: longitude,
+        accuracy,
+        heading,
+        speed,
+        updatedAt: new Date()
+      });
+      setIsGpsLoading(false);
+    };
+
+    const handleError = (err) => {
+      console.warn('Driver device GPS warning:', err.message);
+      setIsGpsLoading(false);
+    };
+
+    navigator.geolocation.getCurrentPosition(handleSuccess, handleError, {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 5000
+    });
+
+    const watchId = navigator.geolocation.watchPosition(handleSuccess, handleError, {
+      enableHighAccuracy: true,
+      timeout: 15000,
+      maximumAge: 5000
+    });
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, []);
 
   // Pickup & Delivery OTP Verification Modal State
   const [selectedTaskForPickup, setSelectedTaskForPickup] = useState(null);
@@ -135,10 +181,24 @@ export default function DeliveryPartnerPage() {
   const loadDeliveryData = async () => {
     try {
       setIsLoading(true);
-      const [metricsRes, tasksRes, historyRes] = await Promise.allSettled([
+      const [metricsRes, tasksRes, historyRes, batchesRes, hubRes] = await Promise.allSettled([
         authFetch(`${vite_back_url}/api/delivery/metrics`).then(r => r.json()),
         authFetch(`${vite_back_url}/api/delivery/tasks`).then(r => r.json()),
-        authFetch(`${vite_back_url}/api/delivery/history`).then(r => r.json())
+        authFetch(`${vite_back_url}/api/delivery/history`).then(r => r.json()),
+        fetch(`${vite_back_url}/api/hub/ai-batches`).then(async r => {
+          if (r.status === 404) {
+            const fallback = await fetch(`${vite_back_url}/api/admin/ai-batches`);
+            return fallback.json();
+          }
+          return r.json();
+        }).catch(() => null),
+        fetch(`${vite_back_url}/api/hub/address`).then(async r => {
+          if (r.status === 404) {
+            const fallback = await fetch(`${vite_back_url}/api/admin/hub-address`);
+            return fallback.json();
+          }
+          return r.json();
+        }).catch(() => null)
       ]);
 
       if (metricsRes.status === 'fulfilled' && metricsRes.value?.data) {
@@ -149,6 +209,12 @@ export default function DeliveryPartnerPage() {
       }
       if (historyRes.status === 'fulfilled' && historyRes.value?.data) {
         setCompletedTasks(historyRes.value.data);
+      }
+      if (batchesRes.status === 'fulfilled' && batchesRes.value?.data) {
+        setAiBatches(batchesRes.value.data);
+      }
+      if (hubRes.status === 'fulfilled' && hubRes.value?.data) {
+        setHubConfig(hubRes.value.data);
       }
     } catch (err) {
       console.warn('Backend delivery API error:', err);
@@ -298,9 +364,61 @@ export default function DeliveryPartnerPage() {
     }
   };
 
-  const handleOpenMaps = (address) => {
-    const query = encodeURIComponent(address);
-    window.open(`https://www.google.com/maps/search/?api=1&query=${query}`, '_blank');
+  const handleOpenMaps = (address, task) => {
+    const origin = driverGps && driverGps.lat && driverGps.lng 
+      ? `${driverGps.lat},${driverGps.lng}` 
+      : '23.0373,72.5524';
+    
+    const dest = (task && task.latitude && task.longitude)
+      ? `${task.latitude},${task.longitude}`
+      : encodeURIComponent(address || 'Ahmedabad');
+
+    const googleMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${dest}&travelmode=driving`;
+    window.open(googleMapsUrl, '_blank');
+  };
+
+  const handleLaunchFullRouteNavigation = () => {
+    const currentDriverId = String(user?._id || '');
+    const currentDriverName = (metrics.agentName || user?.name || '').toLowerCase();
+    const assignedBatch = aiBatches.find(b => 
+      (b.delivery_partner_id && String(b.delivery_partner_id) === currentDriverId) ||
+      (b.delivery_partner_name && b.delivery_partner_name.toLowerCase().includes(currentDriverName))
+    ) || aiBatches.find(b => b.status === 'ASSIGNED') || aiBatches[0];
+
+    let stops = [];
+    if (assignedBatch && assignedBatch.stops && assignedBatch.stops.length > 0) {
+      stops = assignedBatch.stops.map(s => ({
+        lat: s.latitude,
+        lng: s.longitude,
+        address: s.address
+      }));
+    } else {
+      stops = deliveryTasks
+        .filter(t => t.latitude && t.longitude)
+        .map(t => ({
+          lat: t.stage === 'PICKUP' ? (t.seller_latitude || t.latitude) : t.latitude,
+          lng: t.stage === 'PICKUP' ? (t.seller_longitude || t.longitude) : t.longitude,
+          address: t.stage === 'PICKUP' ? t.sellerAddress : t.address
+        }));
+    }
+
+    if (stops.length === 0) {
+      if (deliveryTasks.length > 0) {
+        window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(deliveryTasks[0]?.address || 'Ahmedabad')}`, '_blank');
+      } else {
+        showToast('No active stops to navigate', 'orange');
+      }
+      return;
+    }
+
+    const origin = driverGps && driverGps.lat && driverGps.lng 
+      ? `${driverGps.lat},${driverGps.lng}` 
+      : `${hubConfig?.latitude || 23.0373},${hubConfig?.longitude || 72.5524}`;
+    
+    const dest = `${stops[stops.length - 1].lat},${stops[stops.length - 1].lng}`;
+    const waypoints = stops.slice(0, -1).map(s => `${s.lat},${s.lng}`).join('|');
+    const url = `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${dest}${waypoints ? `&waypoints=${waypoints}` : ''}&travelmode=driving`;
+    window.open(url, '_blank');
   };
 
   const handleLogout = () => {
@@ -325,9 +443,9 @@ export default function DeliveryPartnerPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col md:flex-row font-sans">
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col lg:flex-row font-sans">
       {/* Mobile Top Header */}
-      <header className="md:hidden bg-[#142534] border-b border-slate-800 p-4 flex items-center justify-between sticky top-0 z-40">
+      <header className="lg:hidden bg-[#142534] border-b border-slate-800 p-4 flex items-center justify-between sticky top-0 z-40">
         <div className="flex items-center gap-3">
           <button
             onClick={() => setIsMobileMenuOpen(true)}
@@ -362,14 +480,14 @@ export default function DeliveryPartnerPage() {
       {/* Backdrop for Mobile Drawer */}
       {isMobileMenuOpen && (
         <div
-          className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 md:hidden"
+          className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 lg:hidden"
           onClick={() => setIsMobileMenuOpen(false)}
         />
       )}
 
       {/* ================= LEFT SIDEBAR (MOBILE DRAWER + DESKTOP STICKY) ================= */}
-      <aside className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#142534] border-r border-slate-800/50 p-5 space-y-6 flex flex-col justify-between transform transition-transform duration-300 ease-in-out md:static md:translate-x-0 md:w-64 md:sticky md:top-0 md:h-screen md:overflow-y-auto shrink-0 ${
-        isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'
+      <aside className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#142534] border-r border-slate-800/50 p-5 space-y-6 flex flex-col justify-between transform transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 lg:w-64 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto shrink-0 ${
+        isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
       }`}>
         <div className="space-y-6">
           {/* Brand & Mobile Close */}
@@ -378,14 +496,14 @@ export default function DeliveryPartnerPage() {
 
             <button
               onClick={() => setIsMobileMenuOpen(false)}
-              className="md:hidden p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition"
+              className="lg:hidden p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Navigation Items */}
-          <nav className="space-y-5 text-xs font-semibold overflow-y-auto max-h-[calc(100vh-220px)] md:max-h-none pr-1">
+          <nav className="space-y-5 text-xs font-semibold overflow-y-auto max-h-[calc(100vh-220px)] lg:max-h-none pr-1">
             {navItems.map((group) => (
               <div key={group.group} className="space-y-1">
                 <div className="text-[9px] font-extrabold text-slate-500 uppercase tracking-widest px-2 pb-0.5">
@@ -448,13 +566,13 @@ export default function DeliveryPartnerPage() {
       </aside>
 
       {/* ================= MAIN CONTENT AREA ================= */}
-      <main className="flex-1 p-4 sm:p-6 md:p-8 space-y-6 overflow-y-auto min-w-0">
+      <main className="flex-1 p-3 sm:p-4 md:p-6 lg:p-8 pb-24 lg:pb-8 space-y-6 overflow-y-auto min-w-0">
         {isLoading && deliveryTasks.length === 0 && completedTasks.length === 0 ? (
           <DeliveryPartnerSkeleton />
         ) : (
           <>
         {/* Top Header Bar */}
-        <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200">
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
               {activeTab === 'active' && 'Active Delivery Tasks'}
@@ -538,13 +656,15 @@ export default function DeliveryPartnerPage() {
                 <h3 className="font-extrabold text-base text-slate-900">Assigned Book Deliveries ({deliveryTasks.length})</h3>
                 <p className="text-xs text-slate-500">Contact customer, navigate to address, and verify OTP on delivery</p>
               </div>
-              <button
-                onClick={() => setShowTomTomMap(!showTomTomMap)}
-                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <MapIcon className="w-3.5 h-3.5 text-[#0B444C]" />
-                <span>{showTomTomMap ? 'Hide TomTom Map' : 'Show TomTom Map'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowTomTomMap(!showTomTomMap)}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <MapIcon className="w-3.5 h-3.5 text-[#0B444C]" />
+                  <span>{showTomTomMap ? 'Hide Map' : 'Show Map'}</span>
+                </button>
+              </div>
             </div>
 
             {showTomTomMap && (
@@ -556,23 +676,43 @@ export default function DeliveryPartnerPage() {
                 </div>
               ) : (
                 (() => {
-                  const hubLng = 72.5524;
-                  const hubLat = 23.0373;
-                  const markers = [
-                    {
-                      lng: hubLng,
-                      lat: hubLat,
-                      label: '🏢 Central Logistics Hub',
-                      type: 'HUB',
-                      color: '#0B444C',
-                      popup: '🏬 <b>FINDBOOKS Central Logistics Hub</b><br/>Navrangpura, Ahmedabad<br/><span style="color:#0B444C;font-weight:bold;">Fleet Dispatch Headquarters</span>'
-                    },
-                    ...deliveryTasks.map((t) => {
+                  const hubLng = hubConfig?.longitude || 72.5524;
+                  const hubLat = hubConfig?.latitude || 23.0373;
+
+                  // Find assigned batch from Admin AI corridor console
+                  const currentDriverId = String(user?._id || '');
+                  const currentDriverName = (metrics.agentName || user?.name || '').toLowerCase();
+                  const assignedBatch = aiBatches.find(b => 
+                    (b.delivery_partner_id && String(b.delivery_partner_id) === currentDriverId) ||
+                    (b.delivery_partner_name && b.delivery_partner_name.toLowerCase().includes(currentDriverName))
+                  ) || aiBatches.find(b => b.status === 'ASSIGNED') || aiBatches[0];
+
+                  let stopMarkers = [];
+
+                  if (assignedBatch && Array.isArray(assignedBatch.stops) && assignedBatch.stops.length > 0) {
+                    // Exact stops & coordinates generated in Admin Map
+                    stopMarkers = assignedBatch.stops.map((s, idx) => ({
+                      lng: s.longitude,
+                      lat: s.latitude,
+                      type: s.type === 'PICKUP' ? 'PICKUP' : (s.type === 'RETURN' ? 'RETURN' : 'DROP'),
+                      label: `${s.type === 'PICKUP' ? '📦 Pickup' : (s.type === 'RETURN' ? '🔄 Return' : '🚀 Drop')} #${s.stop_sequence || (idx + 1)}: ${s.area || 'Destination'}`,
+                      color: s.type === 'PICKUP' ? '#F39800' : (s.type === 'RETURN' ? '#7C3AED' : (idx === assignedBatch.stops.length - 1 ? '#E11D48' : '#2563EB')),
+                      popup: `<b>Stop #${s.stop_sequence || (idx + 1)} (${s.type})</b><br/>${s.book_title || 'Assigned Delivery'}<br/>Area: <b>${s.area || ''}</b><br/>${s.address || ''}<br/><i>${s.step_note || ''}</i>`
+                    }));
+                  } else {
+                    const tasksForMap = (stageFilter === 'ALL' ? deliveryTasks : deliveryTasks.filter(t => t.stage === stageFilter));
+                    const effectiveTasks = tasksForMap.length > 0 ? tasksForMap : deliveryTasks;
+
+                    stopMarkers = effectiveTasks.map((t, idx) => {
                       const isReturn = t.stage === 'RETURN_PICKUP';
                       const isPickup = t.stage === 'PICKUP';
-                      const seed = ((t.order_number || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0) % 50) / 1000;
-                      const lng = t.delivery_address?.longitude || t.longitude || t.seller_address?.longitude || (isPickup ? (72.5400 + seed * 0.03) : isReturn ? (72.5600 + seed * 0.02) : (72.5200 + seed * 0.05));
-                      const lat = t.delivery_address?.latitude || t.latitude || t.seller_address?.latitude || (isPickup ? (23.0300 + seed * 0.03) : isReturn ? (23.0450 + seed * 0.02) : (23.0150 + seed * 0.04));
+                      
+                      const lng = isPickup
+                        ? (t.seller_longitude || t.longitude || t.delivery_address?.longitude || t.delivery_address_id?.longitude || 72.6450)
+                        : (t.longitude || t.delivery_address?.longitude || t.delivery_address_id?.longitude || 72.6450);
+                      const lat = isPickup
+                        ? (t.seller_latitude || t.latitude || t.delivery_address?.latitude || t.delivery_address_id?.latitude || 23.0495)
+                        : (t.latitude || t.delivery_address?.latitude || t.delivery_address_id?.latitude || 23.0495);
                       
                       const type = isReturn ? 'RETURN' : isPickup ? 'PICKUP' : 'DROP';
                       const label = isReturn ? `🔄 Return: #${t.order_number}` : isPickup ? `📚 Pickup: #${t.order_number}` : `🏠 Drop: #${t.order_number}`;
@@ -589,15 +729,42 @@ export default function DeliveryPartnerPage() {
                         color,
                         popup
                       };
-                    })
+                    });
+                  }
+
+                  const markers = [
+                    {
+                      lng: hubLng,
+                      lat: hubLat,
+                      label: '🏢 FINDBOOKS Hub (Navrangpura Origin)',
+                      type: 'HUB',
+                      color: '#0B444C',
+                      popup: `<b>FINDBOOKS Central Hub</b><br/>${hubConfig?.formatted_address || 'Navrangpura, Ahmedabad'}`
+                    },
+                    ...(driverGps && Number(driverGps.lat) && Number(driverGps.lng) ? [{
+                      lng: driverGps.lng,
+                      lat: driverGps.lat,
+                      type: 'DRIVER',
+                      label: `🛵 Live Rider (${metrics.agentName || 'You'})`,
+                      popup: `<b>🛵 Live GPS Location: ${metrics.agentName || 'Delivery Partner'}</b><br/>Accuracy: &plusmn;${Math.round(driverGps.accuracy || 10)}m<br/><span style="color:#059669;font-weight:bold;">Live Real-Time Device Location</span>`
+                    }] : stopMarkers.length > 0 ? [{
+                      lng: (hubLng + stopMarkers[0].lng) / 2,
+                      lat: (hubLat + stopMarkers[0].lat) / 2,
+                      type: 'DRIVER',
+                      label: `🛵 Live Rider (${metrics.agentName || 'Delivery Partner'})`,
+                      popup: `<b>🛵 Live Fleet Rider: ${metrics.agentName || 'Delivery Partner'}</b><br/>Vehicle: Hero Electric Scooter<br/>Status: <b>En Route along Corridor</b>`
+                    }] : []),
+                    ...stopMarkers
                   ];
+
+                  const mapCenter = driverGps && driverGps.lng ? [driverGps.lng, driverGps.lat] : [hubLng, hubLat];
 
                   return (
                     <TomTomMap
-                      center={[hubLng, hubLat]}
+                      center={mapCenter}
                       zoom={12}
-                      height="300px"
-                      title={`Live Delivery Route Pinpoints (${deliveryTasks.length} Assigned Stops)`}
+                      height="340px"
+                      title={driverGps ? `Live Device GPS Navigation (${stopMarkers.length} Assigned Corridor Stops)` : `Corridor Route Map (${stopMarkers.length} Assigned Corridor Stops)`}
                       markers={markers}
                     />
                   );
@@ -810,7 +977,7 @@ export default function DeliveryPartnerPage() {
                       <div className="space-y-2 pt-2 border-t border-slate-200/60">
                         <div className="grid grid-cols-2 gap-2">
                           <button
-                            onClick={() => handleOpenMaps(isPickupStage ? task.sellerAddress : task.address)}
+                            onClick={() => handleOpenMaps(isPickupStage ? task.sellerAddress : task.address, task)}
                             className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition cursor-pointer flex items-center justify-center gap-1.5"
                           >
                             <Navigation className="w-3.5 h-3.5 text-blue-600" />
@@ -1426,6 +1593,61 @@ export default function DeliveryPartnerPage() {
           </div>
         </div>
       )}
+
+      {/* Mobile Fixed Bottom Navigation Bar */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#142534]/95 backdrop-blur-md border-t border-slate-800 px-4 py-2.5 flex items-center justify-around text-[10px] font-bold text-slate-400 shadow-2xl">
+        <button
+          type="button"
+          onClick={() => setActiveTab('active')}
+          className={`flex flex-col items-center gap-1 transition relative cursor-pointer ${
+            activeTab === 'active' ? 'text-[#F39800] font-black' : 'hover:text-white'
+          }`}
+        >
+          <Package className="w-5 h-5" />
+          <span>Active</span>
+          {deliveryTasks.length > 0 && (
+            <span className="absolute -top-1 -right-1.5 bg-[#F39800] text-slate-950 font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center">
+              {deliveryTasks.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('completed')}
+          className={`flex flex-col items-center gap-1 transition cursor-pointer ${
+            activeTab === 'completed' ? 'text-[#F39800] font-black' : 'hover:text-white'
+          }`}
+        >
+          <CheckCircle2 className="w-5 h-5" />
+          <span>Delivered</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('cod')}
+          className={`flex flex-col items-center gap-1 transition relative cursor-pointer ${
+            activeTab === 'cod' ? 'text-[#F39800] font-black' : 'hover:text-white'
+          }`}
+        >
+          <DollarSign className="w-5 h-5" />
+          <span>COD</span>
+          {metrics.cashToDeposit > 0 && (
+            <span className="absolute -top-1 -right-2 bg-emerald-400 text-slate-950 font-black text-[8px] px-1 rounded-full">
+              ₹{metrics.cashToDeposit}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIsMobileMenuOpen(true)}
+          className="flex flex-col items-center gap-1 transition hover:text-white cursor-pointer"
+        >
+          <Menu className="w-5 h-5" />
+          <span>Menu</span>
+        </button>
+      </nav>
 
     </div>
   );
