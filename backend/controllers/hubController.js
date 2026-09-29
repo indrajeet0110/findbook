@@ -490,22 +490,34 @@ export const getAiBatches = async (req, res) => {
         const addr = order.delivery_address_id || {};
         const buyerName = order.buyer_id ? `${order.buyer_id.firstName || ''} ${order.buyer_id.lastName || ''}`.trim() || order.buyer_id.name || 'Customer' : 'Customer';
         const contactPhone = order.buyer_id?.phone || '+91 98765 00000';
-        const firstItem = order.items?.[0] || {};
+        const items = order.items || [];
+        const firstItem = items[0] || {};
         const bookTitle = firstItem.title || 'Academic Textbook';
-        const isPickup = (order.order_status === 'PLACED' || order.order_status === 'CONFIRMED');
 
-        if (isPickup) {
-          // Seller book collection task
+        // 1. Detect whether order contains resell books needing collection from a student seller
+        const hasResellItems = items.some(it => {
+          const type = (it.book_type || it.type || '').toLowerCase();
+          const cond = (it.condition || '').toLowerCase();
+          return (type === 'reseller' || type === 'resell' || type === 'used' || it.seller_id) && !type.includes('new') && !cond.includes('brand new');
+        });
+        const isPureNewBook = items.length > 0 ? !hasResellItems : (order.order_type === 'new' || order.book_type === 'new');
+
+        // 2. Stage 1: Needs Reseller Collection ONLY if it's an uncollected resell item
+        const needsResellerCollection = hasResellItems && !isPureNewBook && (order.collection_status === 'PENDING' || order.collection_status === 'ASSIGNED') && !order.collected_at && !order.pickup_verified_at && !['PICKED_UP', 'DISPATCHED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(order.order_status);
+
+        if (needsResellerCollection) {
+          // Reseller Book Collection Stop (Driver travels to Student Seller to collect book)
           const sellerObj = firstItem.seller_id || {};
           const sellerName = firstItem.seller_name || (sellerObj.firstName ? `${sellerObj.firstName} ${sellerObj.lastName || ''}`.trim() : (sellerObj.name || 'Campus Reseller'));
           const sellerPhone = sellerObj.phone || '+91 98250 11111';
-          const sellerPickupAddr = firstItem.pickup_address || sellerObj.address || addr?.address || 'Navrangpura';
+          const sellerPickupAddr = firstItem.pickup_address || sellerObj.address || 'Campus Reseller Location, Ahmedabad';
           const loc = resolveAreaCoords({ address: sellerPickupAddr, area: firstItem.pickup_address || sellerObj.address }, 'Navrangpura');
 
           rawStops.push({
             order_id: order._id,
             order_number: order.order_number,
             type: 'PICKUP',
+            step_note: `📦 Resell Book Collection from Seller (${sellerName})`,
             book_title: bookTitle,
             contact_name: `${sellerName} (Seller)`,
             contact_phone: sellerPhone,
@@ -516,15 +528,16 @@ export const getAiBatches = async (req, res) => {
             latitude: loc.lat,
             longitude: loc.lon
           });
-        } else {
-          // Buyer doorstep delivery task
+        } else if (order.order_status !== 'DELIVERED' && order.order_status !== 'CANCELLED' && order.order_status !== 'RETURNED') {
+          // Stage 2: Customer Doorstep Delivery Stop (Direct from Central Hub for New Books, or after Resell Pickup is done!)
           const loc = resolveAreaCoords(addr, addr?.area || 'Ahmedabad');
-          const buyerDeliveryAddr = addr?.address || addr?.address_line || addr?.formatted_address || 'Delivery Address, Ahmedabad';
+          const buyerDeliveryAddr = addr?.address || addr?.address_line || addr?.formatted_address || 'Customer Delivery Address, Ahmedabad';
 
           rawStops.push({
             order_id: order._id,
             order_number: order.order_number,
             type: 'DROP',
+            step_note: isPureNewBook ? `🚀 Direct Hub Delivery to Customer (${buyerName})` : `🚀 Deliver Collected Copy to Customer (${buyerName})`,
             book_title: bookTitle,
             contact_name: `${buyerName} (Buyer)`,
             contact_phone: contactPhone,

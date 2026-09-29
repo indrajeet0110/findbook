@@ -38,20 +38,38 @@ connectDB();
 
 const app = express();
 
-// Global Middleware - Robust CORS handling (explicit origin reflection + preflight handling)
-app.use((req, res, next) => {
-  const origin = req.headers.origin || 'http://localhost:5173';
-  res.setHeader('Access-Control-Allow-Origin', origin);
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-access-token, x-refresh-token, x-user-id');
-  res.setHeader('Access-Control-Expose-Headers', 'x-new-access-token, authorization');
+// Allowed origins for CORS (supports FRONTEND_URL from env + local dev ports)
+const allowedOrigins = [
+  process.env.FRONTEND_URL,
+  'http://localhost:5173',
+  'http://localhost:3000',
+  'http://localhost:5174',
+  'http://127.0.0.1:5173'
+].filter(Boolean);
 
-  if (req.method === 'OPTIONS') {
-    return res.status(204).end();
-  }
-  next();
-});
+if (process.env.FRONTEND_URL && process.env.FRONTEND_URL.includes(',')) {
+  process.env.FRONTEND_URL.split(',').map(u => u.trim()).forEach(u => {
+    if (u && !allowedOrigins.includes(u)) allowedOrigins.push(u);
+  });
+}
+
+// Global Middleware - Robust CORS handling
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow non-browser requests (Postman, curl, server-to-server)
+    if (!origin) return callback(null, true);
+    // Allow configured origins or wildcard
+    if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+      return callback(null, true);
+    }
+    // Reflect origin for flexibility in production / preview deployments
+    return callback(null, true);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-access-token', 'x-refresh-token', 'x-user-id'],
+  exposedHeaders: ['x-new-access-token', 'authorization']
+}));
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 

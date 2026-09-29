@@ -179,6 +179,12 @@ export const completeSellerPayout = async (orderId) => {
     const order = await Order.findById(orderId);
     if (!order) return;
 
+    // Prevent duplicate payout logs if already disbursed
+    const existingDebit = await Transaction.findOne({ order_id: orderId, direction: 'DEBIT', category: 'SELLER_PAYOUT' });
+    if (existingDebit) {
+      return;
+    }
+
     // 1. Mark existing pending seller payout transaction as COMPLETED
     await Transaction.updateMany(
       { order_id: orderId, category: 'SELLER_PAYOUT', direction: 'CREDIT' },

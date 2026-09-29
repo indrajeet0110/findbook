@@ -1718,7 +1718,8 @@ export default function AdminDashboardPage() {
                       // Calculate busy drivers who are currently assigned to ANY active delivery or collection
                       const busyDriverIds = new Set();
                       (ordersList || []).forEach(o => {
-                        if (['ASSIGNED', 'COLLECTED'].includes(o.collection_status) && o.collection_agent_id) {
+                        if (o.order_status === 'DELIVERED' || o.order_status === 'CANCELLED' || o.delivery_status === 'DELIVERED') return;
+                        if (o.collection_status === 'ASSIGNED' && o.collection_agent_id) {
                           const id = String(o.collection_agent_id._id || o.collection_agent_id);
                           if (id) busyDriverIds.add(id);
                         }
@@ -2824,7 +2825,8 @@ export default function AdminDashboardPage() {
                         {(() => {
                           const busyDriverIds = new Set();
                           (ordersList || []).forEach(o => {
-                            if (['ASSIGNED', 'COLLECTED'].includes(o.collection_status) && o.collection_agent_id) {
+                            if (o.order_status === 'DELIVERED' || o.order_status === 'CANCELLED' || o.delivery_status === 'DELIVERED') return;
+                            if (o.collection_status === 'ASSIGNED' && o.collection_agent_id) {
                               busyDriverIds.add(String(o.collection_agent_id._id || o.collection_agent_id));
                             }
                             if (['ASSIGNED', 'OUT_FOR_DELIVERY'].includes(o.delivery_status) || ['DISPATCHED', 'OUT_FOR_DELIVERY'].includes(o.order_status)) {

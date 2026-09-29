@@ -638,6 +638,9 @@ export const verifyRazorpayPayment = async (req, res) => {
       }
     }
 
+    const hasResellItems = embeddedItems.some(it => (it.book_type || '').toLowerCase() === 'reseller' || it.seller_id);
+    const collection_status = hasResellItems ? 'PENDING' : 'NOT_APPLICABLE';
+    const delivery_status = hasResellItems ? 'WAITING_COLLECTION' : 'READY_FOR_DISPATCH';
     const estimatedDriverEarnings = Math.round(Math.max(35, (Number(total_amount) || 0) * 0.1) * 0.75);
 
     const newOrder = new Order({
@@ -650,6 +653,8 @@ export const verifyRazorpayPayment = async (req, res) => {
       payment_status: 'PAID',
       pickup_otp,
       delivery_otp,
+      collection_status,
+      delivery_status,
       seller_payout_amount: totalSellerEarnings,
       seller_payout_status: 'PENDING',
       driver_payout_amount: estimatedDriverEarnings,
