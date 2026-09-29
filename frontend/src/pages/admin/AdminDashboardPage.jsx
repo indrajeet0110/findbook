@@ -3476,16 +3476,23 @@ export default function AdminDashboardPage() {
                               </span>
                             </td>
                             <td className="p-3 capitalize font-semibold text-slate-600">{txn.role || '—'}</td>
-                            <td className={`p-3 text-right font-black ${txn.direction === 'CREDIT' ? 'text-emerald-700' : 'text-rose-600'}`}>
-                              {txn.direction === 'CREDIT' ? '+' : '-'}₹{(txn.amount || 0).toLocaleString()}
-                            </td>
-                            <td className="p-3 text-center">
-                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black ${
-                                txn.direction === 'CREDIT' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-600'
-                              }`}>
-                                {txn.direction === 'CREDIT' ? '↓ IN' : '↑ OUT'}
-                              </span>
-                            </td>
+                            {(() => {
+                              const isDebit = txn.direction === 'DEBIT' || ['DELIVERY_PAYOUT', 'SELLER_PAYOUT', 'CUSTOMER_REFUND', 'WALLET_WITHDRAWAL'].includes(txn.category);
+                              return (
+                                <>
+                                  <td className={`p-3 text-right font-black ${!isDebit ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                    {!isDebit ? '+' : '-'}₹{(txn.amount || 0).toLocaleString()}
+                                  </td>
+                                  <td className="p-3 text-center">
+                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black ${
+                                      !isDebit ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-600'
+                                    }`}>
+                                      {!isDebit ? '↓ IN' : '↑ OUT'}
+                                    </span>
+                                  </td>
+                                </>
+                              );
+                            })()}
                             <td className="p-3 text-center">
                               <span className={`px-2 py-0.5 rounded-full text-[9px] font-black ${statusColors[txn.status] || 'bg-slate-100 text-slate-600'}`}>
                                 {txn.status || '—'}

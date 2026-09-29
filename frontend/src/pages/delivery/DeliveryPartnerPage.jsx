@@ -100,12 +100,14 @@ export default function DeliveryPartnerPage() {
   const [isUpiDepositModalOpen, setIsUpiDepositModalOpen] = useState(false);
   const [isDepositingUpi, setIsDepositingUpi] = useState(false);
   const [upiTxnRef, setUpiTxnRef] = useState('');
+  const [depositAmountInput, setDepositAmountInput] = useState('');
 
   // Handle Driver Depositing Collected COD Cash to Platform Balance via UPI
   const handleDepositUpiToPlatform = async (e) => {
     e.preventDefault();
-    if (!metrics.cashToDeposit || metrics.cashToDeposit <= 0) {
-      showToast('You have ₹0 cash in hand to deposit', 'orange');
+    const finalAmount = Number(depositAmountInput) || Number(metrics.cashToDeposit) || 0;
+    if (finalAmount <= 0) {
+      showToast('Please enter a valid deposit amount (greater than ₹0)', 'orange');
       return;
     }
     setIsDepositingUpi(true);
@@ -114,17 +116,18 @@ export default function DeliveryPartnerPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          amount: metrics.cashToDeposit,
-          driver_name: metrics.agentName || 'Delivery Partner',
+          amount: finalAmount,
+          driver_name: metrics.agentName || user?.firstName || 'Delivery Fleet Partner',
           upi_ref_id: upiTxnRef.trim() || `UPI-DEP-${Date.now().toString().slice(-6)}`
         })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Deposit failed');
 
-      showToast(`🎉 ₹${metrics.cashToDeposit} deposited to FINDBOOKS Platform Balance successfully!`, 'teal');
+      showToast(`🎉 ₹${finalAmount} deposited to FINDBOOKS Platform Balance successfully!`, 'teal');
       setIsUpiDepositModalOpen(false);
       setUpiTxnRef('');
+      setDepositAmountInput('');
       await loadDeliveryData();
     } catch (err) {
       showToast(err.message || 'Failed to deposit COD cash via UPI', 'orange');
@@ -623,29 +626,63 @@ export default function DeliveryPartnerPage() {
           </div>
         </header>
 
-        {/* Top Metric Cards (Same Style as Admin Dashboard) */}
+        {/* Top Metric Cards (Interactive Tab Switchers) */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('active')}
+            className={`p-5 rounded-2xl border text-left transition cursor-pointer active:scale-98 ${
+              activeTab === 'active'
+                ? 'bg-white border-[#0B444C] ring-2 ring-[#0B444C]/20 shadow-md'
+                : 'bg-white hover:bg-slate-50 border-slate-200 shadow-sm'
+            }`}
+          >
             <div className="text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">ASSIGNED DELIVERIES</div>
-            <div className="text-3xl font-black text-slate-900">{deliveryTasks.length}</div>
-            <div className="text-xs font-bold text-[#0B444C] flex items-center gap-1">
+            <div className="text-3xl font-black text-slate-900 mt-1">{deliveryTasks.length}</div>
+            <div className="text-xs font-bold text-[#0B444C] flex items-center gap-1 mt-2">
               <Clock className="w-3.5 h-3.5" /> Ready for Doorstep Handover
             </div>
-          </div>
+          </button>
 
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('completed')}
+            className={`p-5 rounded-2xl border text-left transition cursor-pointer active:scale-98 ${
+              activeTab === 'completed'
+                ? 'bg-white border-emerald-600 ring-2 ring-emerald-600/20 shadow-md'
+                : 'bg-white hover:bg-slate-50 border-slate-200 shadow-sm'
+            }`}
+          >
             <div className="text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">DELIVERED TODAY</div>
-            <div className="text-3xl font-black text-emerald-600">{metrics.completedToday || completedTasks.length}</div>
-            <div className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+            <div className="text-3xl font-black text-emerald-600 mt-1">{metrics.completedToday || completedTasks.length}</div>
+            <div className="text-xs font-bold text-emerald-600 flex items-center gap-1 mt-2">
               <CheckCircle2 className="w-3.5 h-3.5" /> 100% On-Time Handover
             </div>
-          </div>
+          </button>
 
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2">
-            <div className="text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">CASH TO DEPOSIT (COD)</div>
-            <div className="text-3xl font-black text-[#F39800]">₹{metrics.cashToDeposit}</div>
-            <div className="text-xs font-bold text-slate-500">Deposit at Central Hub EOD</div>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('cod');
+              setDepositAmountInput(String(metrics.cashToDeposit || ''));
+            }}
+            className={`p-5 rounded-2xl border text-left transition cursor-pointer active:scale-98 ${
+              activeTab === 'cod'
+                ? 'bg-white border-[#F39800] ring-2 ring-[#F39800]/20 shadow-md'
+                : 'bg-white hover:bg-slate-50 border-slate-200 shadow-sm'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <div className="text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">CASH TO DEPOSIT (COD)</div>
+              <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-[#F39800]/15 text-[#92400E] border border-[#F39800]/30">
+                Deposit Page &rarr;
+              </span>
+            </div>
+            <div className="text-3xl font-black text-[#F39800] mt-1">₹{metrics.cashToDeposit}</div>
+            <div className="text-xs font-bold text-slate-500 flex items-center justify-between mt-2">
+              <span>Deposit at Central Hub / UPI</span>
+            </div>
+          </button>
         </div>
 
         {/* ================= TAB 1: ACTIVE DELIVERIES ================= */}
@@ -1116,18 +1153,17 @@ export default function DeliveryPartnerPage() {
                 <h3 className="font-extrabold text-base text-slate-900">Cash on Delivery (COD) Deposit Ledger</h3>
                 <p className="text-xs text-slate-500">Reconcile doorstep cash collections and deposit directly into Platform Balance</p>
               </div>
-              {metrics.cashToDeposit > 0 && (
-                <button
-                  onClick={() => {
-                    setUpiTxnRef(`UPI-${Date.now().toString().slice(-6)}`);
-                    setIsUpiDepositModalOpen(true);
-                  }}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <Sparkles className="w-4 h-4 text-amber-300" />
-                  <span>Deposit ₹{metrics.cashToDeposit} via UPI</span>
-                </button>
-              )}
+              <button
+                onClick={() => {
+                  setDepositAmountInput(String(metrics.cashToDeposit || ''));
+                  setUpiTxnRef(`UPI-${Date.now().toString().slice(-6)}`);
+                  setIsUpiDepositModalOpen(true);
+                }}
+                className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                <span>{metrics.cashToDeposit > 0 ? `Deposit ₹${metrics.cashToDeposit} via UPI` : 'Deposit Cash via UPI'}</span>
+              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1142,22 +1178,17 @@ export default function DeliveryPartnerPage() {
                 <p className="text-xs text-amber-800 leading-snug">
                   Transfer this amount via UPI anytime to clear your cash-in-hand balance and avoid shift clearance delays.
                 </p>
-                {metrics.cashToDeposit > 0 ? (
-                  <button
-                    onClick={() => {
-                      setUpiTxnRef(`UPI-${Date.now().toString().slice(-6)}`);
-                      setIsUpiDepositModalOpen(true);
-                    }}
-                    className="w-full py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    <span>⚡ Deposit Now via UPI / QR</span>
-                  </button>
-                ) : (
-                  <div className="text-xs font-bold text-emerald-700 flex items-center gap-1 bg-emerald-50 p-2 rounded-xl border border-emerald-200">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <span>Great job! All COD cash has been deposited to Platform.</span>
-                  </div>
-                )}
+                <button
+                  onClick={() => {
+                    setDepositAmountInput(String(metrics.cashToDeposit || ''));
+                    setUpiTxnRef(`UPI-${Date.now().toString().slice(-6)}`);
+                    setIsUpiDepositModalOpen(true);
+                  }}
+                  className="w-full py-2.5 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-sm active:scale-98"
+                >
+                  <DollarSign className="w-4 h-4 text-amber-400" />
+                  <span>⚡ Deposit Now via UPI / QR</span>
+                </button>
               </div>
 
               <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
@@ -1538,7 +1569,7 @@ export default function DeliveryPartnerPage() {
 
             <form onSubmit={handleDepositUpiToPlatform} className="space-y-4 text-xs">
               <div className="p-3.5 bg-emerald-50/70 rounded-xl border border-emerald-200 text-center space-y-1">
-                <span className="text-[10px] font-bold text-emerald-800 uppercase block">Deposit Amount</span>
+                <span className="text-[10px] font-bold text-emerald-800 uppercase block">Total Cash in Hand</span>
                 <span className="text-3xl font-black text-emerald-950">₹{metrics.cashToDeposit}</span>
                 <p className="text-[11px] text-emerald-800">
                   Scan the UPI QR below using GPay / PhonePe / Paytm to transfer to Platform Main Account.
@@ -1547,16 +1578,31 @@ export default function DeliveryPartnerPage() {
 
               {/* Dynamic Platform UPI QR */}
               <div className="bg-slate-950 p-4 rounded-xl text-center space-y-2 border border-slate-800">
-                <div className="w-32 h-32 mx-auto bg-white p-2 rounded-lg flex items-center justify-center">
+                <div className="w-32 h-32 mx-auto bg-white p-2 rounded-lg flex items-center justify-center shadow-md">
                   <div className="border-2 border-dashed border-slate-700 w-full h-full flex flex-col items-center justify-center text-[9px] font-mono text-slate-800">
                     <span className="font-black">FINDBOOKS UPI</span>
-                    <span className="text-xs font-bold text-emerald-700">₹{metrics.cashToDeposit}</span>
+                    <span className="text-xs font-bold text-emerald-700">₹{depositAmountInput || metrics.cashToDeposit || 0}</span>
                     <span className="text-[8px] text-slate-400">findbooks@okaxis</span>
                   </div>
                 </div>
                 <div className="text-[11px] font-mono text-emerald-300">
                   VPA: <strong className="text-white">findbooks.platform@okaxis</strong>
                 </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 block text-xs">
+                  Deposit Amount (₹) *
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="Enter amount to deposit"
+                  value={depositAmountInput}
+                  onChange={(e) => setDepositAmountInput(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-black rounded-xl border border-slate-200 bg-slate-50 focus:border-[#0B444C] focus:outline-none text-slate-900"
+                  required
+                />
               </div>
 
               <div className="space-y-1.5">
@@ -1583,10 +1629,10 @@ export default function DeliveryPartnerPage() {
                 <button
                   type="submit"
                   disabled={isDepositingUpi}
-                  className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95"
                 >
                   <Check className="w-4 h-4" />
-                  <span>{isDepositingUpi ? 'Processing...' : `Confirm ₹${metrics.cashToDeposit} Deposit`}</span>
+                  <span>{isDepositingUpi ? 'Processing...' : `Confirm ₹${depositAmountInput || metrics.cashToDeposit || 0} Deposit`}</span>
                 </button>
               </div>
             </form>

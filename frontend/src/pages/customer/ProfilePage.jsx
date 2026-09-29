@@ -782,12 +782,14 @@ export default function ProfilePage() {
                           )}
                         </div>
 
-                        <button
-                          onClick={() => navigate(`/order/${order.order_number}/tracking`)}
-                          className="text-[#0B444C] hover:underline font-bold text-xs cursor-pointer flex items-center gap-1 shrink-0"
-                        >
-                          <Truck className="w-3.5 h-3.5" /> Track Shipment &rarr;
-                        </button>
+                        {order.order_status !== 'DELIVERED' && order.order_status !== 'CANCELLED' && (
+                          <button
+                            onClick={() => navigate(`/order/${order.order_number}/tracking`)}
+                            className="text-[#0B444C] hover:underline font-bold text-xs cursor-pointer flex items-center gap-1 shrink-0"
+                          >
+                            <Truck className="w-3.5 h-3.5" /> Track Shipment &rarr;
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -1024,12 +1026,14 @@ export default function ProfilePage() {
                                 </>
                               )}
 
-                              <button
-                                onClick={() => navigate(`/order/${orderRef}/tracking`)}
-                                className="px-4 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
-                              >
-                                <Truck className="w-3.5 h-3.5" /> Track <ArrowRight className="w-3.5 h-3.5" />
-                              </button>
+                              {!isDelivered && order.order_status !== 'CANCELLED' && (
+                                <button
+                                  onClick={() => navigate(`/order/${orderRef}/tracking`)}
+                                  className="px-4 py-2 bg-[#0B444C] hover:bg-[#08343A] text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                  <Truck className="w-3.5 h-3.5" /> Track <ArrowRight className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </div>
                         </div>
