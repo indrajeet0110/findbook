@@ -106,6 +106,11 @@ const bookSchema = new mongoose.Schema({
   is_trending: {
     type: Boolean,
     default: false
+  },
+  pickup_address: {
+    type: String,
+    trim: true,
+    default: ''
   }
 }, {
   timestamps: true
@@ -122,14 +127,14 @@ bookSchema.pre('validate', function(next) {
     }
     this.reviews = [];
   }
-  next();
+  if (typeof next === 'function') next();
 });
 
 bookSchema.pre('save', function(next) {
   if (this.reviews !== undefined && !Array.isArray(this.reviews)) {
     this.reviews = [];
   }
-  next();
+  if (typeof next === 'function') next();
 });
 
 export default mongoose.model('Book', bookSchema);

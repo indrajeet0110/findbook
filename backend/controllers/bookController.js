@@ -350,6 +350,7 @@ export const createBook = async (req, res) => {
       tags: Array.isArray(req.body.tags) ? req.body.tags : [],
       is_bestseller: Boolean(req.body.is_bestseller),
       is_trending: Boolean(req.body.is_trending),
+      pickup_address: req.body.pickup_address ? req.body.pickup_address.trim() : '',
       status: 'ACTIVE'
     });
 
