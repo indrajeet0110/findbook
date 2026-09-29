@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import Footer from '../../components/Footer';
-import { Eye, EyeOff, Sparkles, Layout, Mail, Lock, Phone, User, Check, ArrowRight, Truck } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import BrandLogo from '../../components/BrandLogo';
 
 
 export default function AuthPage() {
@@ -122,16 +122,8 @@ export default function AuthPage() {
       {/* Top Header */}
       <header className="bg-white border-b border-slate-200 py-3 px-4 sticky top-0 z-50">
         <div className="max-w-[1360px] mx-auto flex items-center justify-between">
-          <div
-            onClick={() => navigate('/')}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <div className="w-8 h-8 rounded-lg bg-[#0B393E] text-white font-extrabold text-base flex items-center justify-center">
-              F
-            </div>
-            <span className="font-extrabold text-lg text-[#0B393E] tracking-tight">
-              FIND<span className="text-[#F39800]">BOOKS</span>
-            </span>
+          <div className="flex items-center gap-2">
+            <BrandLogo size="md" />
             <span className="bg-slate-100 text-slate-600 text-[10px] font-bold px-2 py-0.5 rounded">Store Account</span>
           </div>
 
@@ -161,17 +153,7 @@ export default function AuthPage() {
           {/* Left Hero Sidebar (5 cols) - Hidden on mobile and small screens */}
           <div className="hidden md:flex md:col-span-5 bg-gradient-to-br from-[#08343A] via-[#0B444C] to-[#08343A] text-white p-8 flex-col justify-between space-y-8">
 
-            <div
-              onClick={() => navigate('/')}
-              className="flex items-center gap-2 cursor-pointer"
-            >
-              <div className="w-8 h-8 rounded-lg bg-white text-[#08343A] font-black text-base flex items-center justify-center">
-                F
-              </div>
-              <span className="font-black text-lg text-white tracking-tight">
-                FIND<span className="text-[#F39800]">BOOKS</span>
-              </span>
-            </div>
+            <BrandLogo size="md" theme="light" />
 
             <div className="space-y-4">
               <h1 className="text-2xl font-black leading-tight">

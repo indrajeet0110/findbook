@@ -1,6 +1,7 @@
 import React from 'react';
 import { Heart } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import BrandLogo from './BrandLogo';
 
 export default function Footer() {
   const navigate = useNavigate();
@@ -12,17 +13,7 @@ export default function Footer() {
 
           {/* Brand Col */}
           <div className="md:col-span-2 space-y-3">
-            <div
-              onClick={() => navigate('/')}
-              className="flex items-center gap-2 cursor-pointer"
-            >
-              <div className="w-8 h-8 rounded-lg bg-white text-[#08343A] font-extrabold text-base flex items-center justify-center">
-                F
-              </div>
-              <span className="font-extrabold text-lg text-white tracking-tight">
-                FIND<span className="text-[#F39800]">BOOKS</span>
-              </span>
-            </div>
+            <BrandLogo size="md" theme="light" />
             <p className="text-slate-400 max-w-sm leading-relaxed">
               India's trusted marketplace for books (CBSE / ICSE) and general literature.
               Buy second-hand books at half price or sell your old ones for instant UPI cash payouts.

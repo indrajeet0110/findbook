@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useNavigate, useLocation } from 'react-router-dom';
+import BrandLogo from '../../components/BrandLogo';
 import {
   Eye, EyeOff, ShieldAlert, Sparkles, Building2, Lock, ArrowRight,
   UserCheck, KeyRound, User, Mail, ShieldCheck, CheckCircle2, AlertTriangle, Loader2
@@ -154,21 +155,11 @@ export default function AdminAuthPage({ initialMode = 'login' }) {
       {/* Top Header */}
       <header className="bg-[#080E21] border-b border-slate-800 py-4 px-6 sticky top-0 z-50">
         <div className="max-w-[1360px] mx-auto flex items-center justify-between">
-          <div
-            onClick={() => navigate('/')}
-            className="flex items-center gap-3 cursor-pointer group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-[#F39800] text-slate-950 font-black text-xl flex items-center justify-center shadow-lg group-hover:scale-105 transition transform">
-              F
-            </div>
-            <div>
-              <span className="font-extrabold text-lg text-white tracking-wider block">
-                FIND<span className="text-[#F39800]">BOOKS</span>
-              </span>
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">
-                Security Administration Console
-              </span>
-            </div>
+          <div className="flex items-center gap-3">
+            <BrandLogo size="md" theme="light" badgeText="ADMIN" />
+            <span className="hidden sm:inline text-xs font-bold text-slate-400 uppercase tracking-widest pl-2 border-l border-slate-700">
+              Security Console
+            </span>
           </div>
 
           <div className="flex items-center gap-2">

@@ -7,6 +7,7 @@ import {
   UserCheck, ShieldCheck, PhoneCall, AlertCircle, ArrowUpRight, Menu, Map as MapIcon
 } from 'lucide-react';
 import TomTomMap from '../../components/TomTomMap';
+import BrandLogo from '../../components/BrandLogo';
 import { DeliveryPartnerSkeleton } from '../../components/skeletons';
 
 export default function DeliveryPartnerPage() {
@@ -39,13 +40,17 @@ export default function DeliveryPartnerPage() {
   const [otpInput, setOtpInput] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
 
-  // Issue Reporting Modal State
+  // Stage Filter: 'ALL' | 'PICKUPS' | 'DELIVERIES'
+  const [stageFilter, setStageFilter] = useState('ALL');
+
+  // Issue Reporting & 15% Penalty Collection Modal State
   const [selectedTaskForIssue, setSelectedTaskForIssue] = useState(null);
   const [issueType, setIssueType] = useState('SELLER_SOLD_OUTSIDE');
   const [issueReason, setIssueReason] = useState('');
+  const [penaltyPayMethod, setPenaltyPayMethod] = useState('CASH'); // 'CASH' | 'UPI_QR' | 'UNPAID_RECORD_DEBT'
   const [isReportingIssue, setIsReportingIssue] = useState(false);
 
-  // Handle reporting pickup/delivery issue (e.g. seller sold book outside)
+  // Handle reporting pickup/delivery issue and collecting 15% penalty
   const handleReportIssue = async (e) => {
     e.preventDefault();
     if (!issueReason.trim()) {
@@ -54,19 +59,31 @@ export default function DeliveryPartnerPage() {
     }
     setIsReportingIssue(true);
     try {
-      const res = await authFetch(`${vite_back_url}/api/delivery/tasks/${selectedTaskForIssue._id}/report-issue`, {
+      const endpoint = (issueType === 'SELLER_SOLD_OUTSIDE' && penaltyPayMethod !== 'UNPAID_RECORD_DEBT')
+        ? `${vite_back_url}/api/delivery/tasks/${selectedTaskForIssue._id}/collect-penalty`
+        : `${vite_back_url}/api/delivery/tasks/${selectedTaskForIssue._id}/report-issue`;
+
+      const payload = (issueType === 'SELLER_SOLD_OUTSIDE' && penaltyPayMethod !== 'UNPAID_RECORD_DEBT')
+        ? {
+            payment_method: penaltyPayMethod,
+            driver_name: metrics.agentName || 'Delivery Fleet Partner',
+            notes: issueReason.trim()
+          }
+        : {
+            issue_type: issueType,
+            issue_reason: issueReason.trim(),
+            driver_name: metrics.agentName || 'Delivery Fleet Partner'
+          };
+
+      const res = await authFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          issue_type: issueType,
-          issue_reason: issueReason.trim(),
-          driver_name: metrics.agentName || 'Delivery Fleet Partner'
-        })
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Failed to report issue');
 
-      showToast('Issue reported! Buyer and Admin have been notified.', 'teal');
+      showToast(data.message || 'Issue processed! Buyer and Admin notified.', 'teal');
       setSelectedTaskForIssue(null);
       setIssueReason('');
       await loadDeliveryData();
@@ -235,14 +252,7 @@ export default function DeliveryPartnerPage() {
           >
             <Menu className="w-5 h-5" />
           </button>
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#F39800] text-slate-950 font-black text-xs flex items-center justify-center">
-              <Truck className="w-4 h-4 text-slate-950" />
-            </div>
-            <span className="font-extrabold text-xs tracking-wider text-white">
-              FIND<span className="text-[#F39800]">BOOKS</span> <span className="text-[9px] text-[#F39800] font-bold bg-[#F39800]/20 px-1.5 py-0.5 rounded ml-1">FLEET</span>
-            </span>
-          </div>
+          <BrandLogo size="sm" theme="light" badgeText="FLEET" to="/delivery" />
         </div>
 
         <div className="flex items-center gap-2">
@@ -280,17 +290,7 @@ export default function DeliveryPartnerPage() {
         <div className="space-y-6">
           {/* Brand & Mobile Close */}
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3 cursor-pointer group">
-              <div className="w-8 h-8 rounded-xl bg-[#F39800] text-slate-950 font-black text-base flex items-center justify-center shadow-lg group-hover:scale-105 transition transform">
-                <Truck className="w-5 h-5 text-slate-950" />
-              </div>
-              <div>
-                <span className="font-extrabold text-sm tracking-wider block">
-                  <span className="text-white">FIND</span><span className="text-[#F39800]">BOOKS</span>
-                </span>
-                <span className="text-[10px] font-bold text-[#F39800] uppercase tracking-widest">COURIER FLEET</span>
-              </div>
-            </div>
+            <BrandLogo size="md" theme="light" badgeText="FLEET" to="/delivery" />
 
             <button
               onClick={() => setIsMobileMenuOpen(false)}
@@ -510,20 +510,68 @@ export default function DeliveryPartnerPage() {
               )
             )}
 
+            {/* Route Stage Filter Switcher (Pickups vs Deliveries) */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => setStageFilter('ALL')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  stageFilter === 'ALL'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <span>All Tasks ({deliveryTasks.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStageFilter('PICKUP')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  stageFilter === 'PICKUP'
+                    ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
+                    : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200/80'
+                }`}
+              >
+                <Package className="w-3.5 h-3.5" />
+                <span>📦 Reseller Pickups ({deliveryTasks.filter(t => t.stage === 'PICKUP' || t.order_status === 'PLACED' || t.order_status === 'CONFIRMED').length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStageFilter('DELIVERY')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  stageFilter === 'DELIVERY'
+                    ? 'bg-[#0B444C] text-white font-bold shadow-xs'
+                    : 'bg-teal-50 text-teal-900 hover:bg-teal-100 border border-teal-200/80'
+                }`}
+              >
+                <Truck className="w-3.5 h-3.5" />
+                <span>🚚 Customer Deliveries ({deliveryTasks.filter(t => t.stage === 'DELIVERY' && t.order_status !== 'PLACED' && t.order_status !== 'CONFIRMED').length})</span>
+              </button>
+            </div>
+
             {deliveryTasks.length === 0 ? (
               <div className="py-16 text-center bg-slate-50 rounded-2xl border border-slate-200 p-8 space-y-2">
                 <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
-                <h4 className="font-bold text-sm text-slate-800">All Deliveries Completed!</h4>
-                <p className="text-xs text-slate-400">Keep your shift Online to receive incoming student book delivery assignments.</p>
+                <h4 className="font-bold text-sm text-slate-800">All Tasks Completed!</h4>
+                <p className="text-xs text-slate-400">Keep your shift Online to receive incoming student book collection or delivery assignments.</p>
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {deliveryTasks
-                  .filter(t => searchQuery === '' || 
-                    t.order_number?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                    t.customerName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                    t.address?.toLowerCase().includes(searchQuery.toLowerCase())
-                  )
+                  .filter(t => {
+                    const isPickupStage = t.stage === 'PICKUP' || t.order_status === 'PLACED' || t.order_status === 'CONFIRMED';
+                    if (stageFilter === 'PICKUP' && !isPickupStage) return false;
+                    if (stageFilter === 'DELIVERY' && isPickupStage) return false;
+                    if (searchQuery) {
+                      return (
+                        t.order_number?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        t.customerName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        t.address?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        t.sellerName?.toLowerCase().includes(searchQuery.toLowerCase())
+                      );
+                    }
+                    return true;
+                  })
                   .map((task) => {
                     const isPickupStage = task.stage === 'PICKUP' || task.order_status === 'PLACED' || task.order_status === 'CONFIRMED';
 
@@ -1004,23 +1052,88 @@ export default function DeliveryPartnerPage() {
                 </select>
               </div>
 
-              {issueType === 'SELLER_SOLD_OUTSIDE' && (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 space-y-1 text-[11px]">
-                  <strong>⚠️ Platform Policy Penalty (15%):</strong>
-                  <p>
-                    Because the seller sold the book outside after customer purchase, a <strong>15% penalty (₹{Math.max(25, Math.round((selectedTaskForIssue.total_amount || 0) * 0.15))})</strong> will be debited from their reseller account and credited to the platform. The buyer will receive a 100% full refund immediately.
-                  </p>
-                </div>
-              )}
+              {issueType === 'SELLER_SOLD_OUTSIDE' && (() => {
+                const penaltyAmt = Math.max(25, Math.round((selectedTaskForIssue.total_amount || 0) * 0.15));
+                return (
+                  <div className="space-y-3">
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 space-y-1 text-[11px]">
+                      <strong className="text-amber-950 block">⚠️ 15% Cancellation Penalty: ₹{penaltyAmt}</strong>
+                      <p className="leading-snug">
+                        The seller sold this book outside after customer order was placed. Please collect the <strong>15% penalty (₹{penaltyAmt})</strong> from the seller on the spot.
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="font-bold text-slate-700 block text-xs">
+                        How is the 15% penalty being settled? *
+                      </label>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPenaltyPayMethod('CASH')}
+                          className={`p-2 rounded-xl text-xs font-bold border transition text-center cursor-pointer ${
+                            penaltyPayMethod === 'CASH'
+                              ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-500/20'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          💵 Cash in Hand
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPenaltyPayMethod('UPI_QR')}
+                          className={`p-2 rounded-xl text-xs font-bold border transition text-center cursor-pointer ${
+                            penaltyPayMethod === 'UPI_QR'
+                              ? 'border-[#0B444C] bg-[#0B444C]/5 text-[#0B444C] ring-2 ring-[#0B444C]/20'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          📲 Scan UPI QR
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPenaltyPayMethod('UNPAID_RECORD_DEBT')}
+                          className={`p-2 rounded-xl text-[10px] font-bold border transition text-center cursor-pointer ${
+                            penaltyPayMethod === 'UNPAID_RECORD_DEBT'
+                              ? 'border-rose-600 bg-rose-50 text-rose-900 ring-2 ring-rose-500/20'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          ❌ Unpaid / Refused
+                        </button>
+                      </div>
+                    </div>
+
+                    {penaltyPayMethod === 'UPI_QR' && (
+                      <div className="p-3 bg-slate-900 text-white rounded-xl border border-slate-800 space-y-2 text-center animate-in fade-in">
+                        <span className="text-[10px] font-mono text-[#F39800] uppercase font-bold block">
+                          Dynamic NPCI / Razorpay Demo QR
+                        </span>
+                        <div className="w-28 h-28 mx-auto bg-white p-2 rounded-lg flex items-center justify-center">
+                          {/* Simulated Interactive Dynamic QR */}
+                          <div className="w-full h-full border-2 border-slate-900 flex flex-col items-center justify-center text-slate-900 text-[10px] font-mono font-bold leading-tight">
+                            <span>[UPI QR]</span>
+                            <span>₹{penaltyAmt}</span>
+                            <span className="text-[8px] text-slate-500">#{selectedTaskForIssue.order_number}</span>
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-slate-300">
+                          Ask seller to scan with GPay / PhonePe / Paytm to settle ₹{penaltyAmt} directly to FINDBOOKS.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="space-y-1.5">
                 <label className="font-bold text-slate-700 block text-xs">
                   Issue Explanation / Remarks (Mandatory)*
                 </label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   required
-                  placeholder="Explain why the pickup/delivery failed (e.g. Seller stated they already sold it to a classmate)..."
+                  placeholder="Explain why the pickup failed (e.g. Seller stated they already sold it to a classmate)..."
                   value={issueReason}
                   onChange={(e) => setIssueReason(e.target.value)}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:border-rose-500 focus:outline-none text-slate-900 font-medium"
@@ -1041,7 +1154,7 @@ export default function DeliveryPartnerPage() {
                   className="py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <AlertCircle className="w-4 h-4" />
-                  <span>{isReportingIssue ? 'Submitting...' : 'Submit Issue'}</span>
+                  <span>{isReportingIssue ? 'Processing...' : (issueType === 'SELLER_SOLD_OUTSIDE' && penaltyPayMethod !== 'UNPAID_RECORD_DEBT') ? 'Confirm Penalty & Refund Buyer' : 'Submit Issue'}</span>
                 </button>
               </div>
             </form>

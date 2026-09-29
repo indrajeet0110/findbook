@@ -3,8 +3,8 @@ import { useApp } from '../../context/AppContext';
 import { vite_back_url } from '../../config/appConfig';
 import { contactService } from '../../services';
 import { cachedFetch, clientCache } from '../../utils/cache';
-import { AdminDashboardSkeleton } from '../../components/skeletons';
 import TomTomMap from '../../components/TomTomMap';
+import BrandLogo from '../../components/BrandLogo';
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -936,17 +936,7 @@ export default function AdminDashboardPage() {
           >
             <Menu className="w-5 h-5" />
           </button>
-          <div
-            onClick={() => navigate('/admin')}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <div className="w-7 h-7 rounded-lg bg-[#F39800] text-slate-950 font-black text-xs flex items-center justify-center">
-              F
-            </div>
-            <span className="font-extrabold text-xs tracking-wider text-white">
-              FIND<span className="text-[#F39800]">BOOKS</span> <span className="text-[9px] text-[#F39800] font-bold bg-[#F39800]/20 px-1.5 py-0.5 rounded ml-1">ADMIN</span>
-            </span>
-          </div>
+          <BrandLogo size="sm" theme="light" badgeText="ADMIN" to="/admin" />
         </div>
 
         <div className="flex items-center gap-2">
@@ -978,23 +968,7 @@ export default function AdminDashboardPage() {
         <div className="space-y-6">
           {/* Brand & Mobile Close */}
           <div className="flex items-center justify-between">
-            <div
-              onClick={() => {
-                navigate('/admin');
-                setIsMobileMenuOpen(false);
-              }}
-              className="flex items-center gap-3 cursor-pointer group"
-            >
-              <div className="w-8 h-8 rounded-xl bg-[#F39800] text-slate-950 font-black text-base flex items-center justify-center shadow-lg group-hover:scale-105 transition transform">
-                F
-              </div>
-              <div>
-                <span className="font-extrabold text-sm tracking-wider block">
-                  <span className="text-white">FIND</span><span className="text-[#F39800]">BOOKS</span>
-                </span>
-                <span className="text-[10px] font-bold text-[#F39800] uppercase tracking-widest">ADMIN CONSOLE</span>
-              </div>
-            </div>
+            <BrandLogo size="md" theme="light" badgeText="ADMIN" to="/admin" />
 
             <button
               onClick={() => setIsMobileMenuOpen(false)}
@@ -1616,8 +1590,8 @@ export default function AdminDashboardPage() {
                                 </div>
                                 <div className="text-[10px] font-mono text-slate-500">
                                   {(() => {
-                                    const isPickupDone = ['PICKED_UP', 'DISPATCHED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(o.order_status) || o.pickup_verified_at;
-                                    const isDeliveredDone = o.order_status === 'DELIVERED';
+                                    const isPickupDone = ['PICKED_UP', 'DISPATCHED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(o.order_status) || o.collection_status === 'COLLECTED' || o.collected_at || o.pickup_verified_at;
+                                    const isDeliveredDone = o.order_status === 'DELIVERED' || o.delivery_status === 'DELIVERED';
                                     return (
                                       <>
                                         <span title="Pickup OTP">P: {isPickupDone ? '- - - -' : (o.pickup_otp || '4821')}</span> &middot;{' '}
@@ -2434,55 +2408,138 @@ export default function AdminDashboardPage() {
               )}
             </div>
 
-            {/* Individual Live Orders Under Delivery */}
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="font-extrabold text-sm text-slate-900">Individual Active Deliveries ({deliveriesList.length})</h3>
-                <span className="text-xs text-slate-500">Live individual customer parcels</span>
-              </div>
+            {/* 2-STAGE LOGISTICS SPLIT: COLLECTIONS POOL VS DELIVERIES POOL */}
+            {(() => {
+              const pendingCollections = deliveriesList.filter(d => 
+                (d.collection_status === 'PENDING' || d.collection_status === 'ASSIGNED') ||
+                (d.order_status === 'PLACED' || d.order_status === 'CONFIRMED')
+              );
+              const readyDeliveries = deliveriesList.filter(d => 
+                d.collection_status === 'COLLECTED' || 
+                d.collection_status === 'NOT_APPLICABLE' || 
+                d.order_status === 'PICKED_UP' || 
+                d.order_status === 'DISPATCHED' || 
+                d.order_status === 'OUT_FOR_DELIVERY' ||
+                d.order_status === 'DELIVERED'
+              );
 
-              {deliveriesList.length === 0 ? (
-                <div className="py-6 text-center text-slate-400 text-xs italic">No individual deliveries active.</div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  {deliveriesList.map((del) => (
-                    <div key={del._id} className="p-4 rounded-xl border border-slate-200 space-y-2 bg-slate-50/50">
-                      <div className="flex items-center justify-between">
-                        <h4 className="font-bold text-xs text-slate-900">{del.order_number}</h4>
-                        <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
-                          del.order_status === 'DELIVERED' ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'
-                        }`}>
-                          {del.order_status}
-                        </span>
-                      </div>
-                      <div className="text-xs text-slate-700">
-                        Partner: <strong>{del.delivery_agent_name}</strong>
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        Buyer: {del.buyer?.firstName || 'Customer'} · ₹{del.total_amount}
-                      </div>
-
-                      {del.collection_issue?.has_issue && (
-                        <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs space-y-1 mt-1">
-                          <div className="flex items-center justify-between text-rose-800 font-bold">
-                            <span>⚠️ Issue: {del.collection_issue.issue_type?.replace(/_/g, ' ')}</span>
-                            <span className="text-[10px] text-slate-500">{del.collection_issue.reported_by_driver}</span>
-                          </div>
-                          <p className="text-rose-700 text-[11px] leading-snug">
-                            "{del.collection_issue.issue_reason}"
+              return (
+                <div className="space-y-6">
+                  {/* Stage 1: Reseller Collections Pool */}
+                  <div className="bg-white p-6 rounded-2xl border border-amber-200/90 shadow-xs space-y-4">
+                    <div className="flex items-center justify-between border-b border-amber-100 pb-3 flex-wrap gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-base">📦</span>
+                        <div>
+                          <h3 className="font-extrabold text-sm text-slate-900">
+                            Stage 1: Reseller Book Collections Pool ({pendingCollections.length})
+                          </h3>
+                          <p className="text-[11px] text-slate-500">
+                            Pickups from sellers &bull; Customer delivery is locked until collected
                           </p>
-                          {del.collection_issue.penalty_charged_to_seller > 0 && (
-                            <span className="text-[10px] font-black text-rose-900 bg-rose-200/70 px-2 py-0.5 rounded inline-block">
-                              15% Platform Commission Debited: ₹{del.collection_issue.penalty_charged_to_seller}
-                            </span>
-                          )}
                         </div>
-                      )}
+                      </div>
+                      <span className="text-[10px] font-black bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full border border-amber-300">
+                        {pendingCollections.length} Awaiting Collection
+                      </span>
                     </div>
-                  ))}
+
+                    {pendingCollections.length === 0 ? (
+                      <div className="py-6 text-center text-slate-400 text-xs italic">
+                        No resell book pickups pending collection.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        {pendingCollections.map((del) => (
+                          <div key={del._id} className="p-4 rounded-xl border border-amber-200 space-y-2.5 bg-amber-50/30">
+                            <div className="flex items-center justify-between">
+                              <h4 className="font-bold text-xs text-slate-900 font-mono">{del.order_number}</h4>
+                              <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                ⏳ AWAITING PICKUP
+                              </span>
+                            </div>
+
+                            <div className="text-xs space-y-0.5">
+                              <div className="font-semibold text-slate-800">
+                                Book: <strong className="text-slate-900">{del.items?.[0]?.title || 'Pre-Owned Book'}</strong>
+                              </div>
+                              <div className="text-[11px] text-slate-600">
+                                Reseller: <strong>{del.items?.[0]?.seller_name || 'Campus Reseller'}</strong>
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                Pickup: {del.items?.[0]?.pickup_address || 'Seller Address'}
+                              </div>
+                            </div>
+
+                            <div className="p-2 bg-rose-50/70 border border-rose-200/80 rounded-lg text-[10px] text-rose-900 font-bold flex items-center justify-between">
+                              <span>Delivery Status:</span>
+                              <span>🔒 Locked (Awaiting Collection)</span>
+                            </div>
+
+                            {del.collection_issue?.has_issue && (
+                              <div className="p-2 bg-rose-100 border border-rose-300 rounded-lg text-[11px] text-rose-900 space-y-0.5">
+                                <span className="font-bold block">⚠️ Issue: {del.collection_issue.issue_type?.replace(/_/g, ' ')}</span>
+                                <p className="text-[10px]">{del.collection_issue.issue_reason}</p>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Stage 2: Customer Deliveries Pool */}
+                  <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-base">🚚</span>
+                        <div>
+                          <h3 className="font-extrabold text-sm text-slate-900">
+                            Stage 2: Customer Deliveries Pool ({readyDeliveries.length})
+                          </h3>
+                          <p className="text-[11px] text-slate-500">
+                            Collected resell books + New inventory books ready for doorstep drop
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-black bg-teal-100 text-teal-900 px-2.5 py-0.5 rounded-full border border-teal-300">
+                        {readyDeliveries.length} Ready / Out for Delivery
+                      </span>
+                    </div>
+
+                    {readyDeliveries.length === 0 ? (
+                      <div className="py-6 text-center text-slate-400 text-xs italic">
+                        No customer deliveries active.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        {readyDeliveries.map((del) => (
+                          <div key={del._id} className="p-4 rounded-xl border border-slate-200 space-y-2 bg-slate-50/50">
+                            <div className="flex items-center justify-between">
+                              <h4 className="font-bold text-xs text-slate-900 font-mono">{del.order_number}</h4>
+                              <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
+                                del.order_status === 'DELIVERED' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'
+                              }`}>
+                                {del.order_status === 'PICKED_UP' ? '🏬 AT HUB / READY' : del.order_status}
+                              </span>
+                            </div>
+                            <div className="text-xs text-slate-700">
+                              Assigned Partner: <strong>{del.delivery_agent_name || 'Delivery Partner'}</strong>
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              Buyer: {del.buyer?.firstName || 'Customer'} &bull; Total: <strong>₹{del.total_amount}</strong>
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate">
+                              Destination: {del.address?.area || del.address?.city || 'Ahmedabad'} &ndash; {del.address?.pincode || '380009'}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
+              );
+            })()}
           </div>
         )}
 

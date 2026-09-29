@@ -104,16 +104,18 @@ export default function BooksPage() {
   // Measure top navigation bar height dynamically so sidebar docks flush with zero margin gap
   const topNavRef = useRef(null);
   const [topOffset, setTopOffset] = useState(115);
+  const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 1024 : false);
 
   useEffect(() => {
-    const updateOffset = () => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < 1024);
       if (topNavRef.current) {
         setTopOffset(topNavRef.current.offsetHeight);
       }
     };
-    updateOffset();
-    window.addEventListener('resize', updateOffset);
-    return () => window.removeEventListener('resize', updateOffset);
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
   }, []);
 
   // Load categories tree and books from MongoDB
@@ -418,7 +420,7 @@ export default function BooksPage() {
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800 flex flex-col font-sans">
       {/* Sticky Top Header & Subnav Container */}
-      <div ref={topNavRef} className="sticky top-0 z-40 bg-white">
+      <div ref={topNavRef} className="sticky top-0 z-50 bg-white shadow-xs">
         <Header searchPlaceholder="Search catalog by title, author, or exam..." />
         <CategorySubnav />
       </div>
@@ -428,23 +430,23 @@ export default function BooksPage() {
         {/* Mobile Filters Overlay Backdrop */}
         {isMobileFiltersOpen && (
           <div
-            className="fixed inset-0 bg-slate-900/60 z-[60] lg:hidden backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/60 z-[90] lg:hidden backdrop-blur-xs transition-opacity"
             onClick={() => setIsMobileFiltersOpen(false)}
           />
         )}
 
         {/* Left Filter Sidebar (Fixed & Sticky Desktop touching edges, Drawer on Mobile) */}
         <aside
-          style={{
+          style={isMobile ? undefined : {
             top: `${topOffset}px`,
             height: `calc(100vh - ${topOffset}px)`
           }}
-          className={`fixed inset-y-0 left-0 z-[70] w-72 bg-white flex flex-col transform transition-transform duration-300 ease-in-out lg:sticky lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-[100] top-0 h-full w-80 max-w-[85vw] bg-white flex flex-col transform transition-transform duration-300 ease-in-out lg:static lg:sticky lg:z-20 lg:w-72 lg:max-w-none lg:translate-x-0 ${
             isMobileFiltersOpen ? 'translate-x-0' : '-translate-x-full'
           } border-r border-slate-200 shadow-2xl lg:shadow-none overflow-hidden rounded-none m-0 shrink-0`}
         >
 
-          <div className="flex-none p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+          <div className="flex-none p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
             <h2 className="font-black text-sm text-[#0B393E] flex items-center gap-2">
               <SlidersHorizontal className="w-4 h-4 text-[#0B444C]" /> Filters
               {activeFiltersCount > 0 && (
@@ -454,8 +456,19 @@ export default function BooksPage() {
               )}
             </h2>
             <div className="flex items-center gap-3">
-              
-              <button onClick={() => setIsMobileFiltersOpen(false)} className="lg:hidden text-slate-400 hover:text-slate-900 cursor-pointer">
+              {activeFiltersCount > 0 && (
+                <button
+                  onClick={handleClearFilters}
+                  className="text-xs text-rose-600 font-bold hover:underline cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+              <button
+                onClick={() => setIsMobileFiltersOpen(false)}
+                className="lg:hidden p-1 text-slate-400 hover:text-slate-900 rounded-lg hover:bg-slate-200 transition cursor-pointer"
+                title="Close Filters"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>

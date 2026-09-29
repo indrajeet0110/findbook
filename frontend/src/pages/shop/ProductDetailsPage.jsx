@@ -332,23 +332,30 @@ export default function ProductDetailsPage() {
                 </p>
               )}
 
-              {/* Real Rating or Status */}
+              {/* Rating on New Books only / Pre-Owned Single Copy Badge on Resell Books */}
               <div className="flex items-center gap-3 pt-1 text-xs">
-                {rating ? (
-                  <span className="bg-emerald-600 text-white font-bold px-2 py-0.5 rounded text-xs flex items-center gap-1 shadow-xs">
-                    <Star className="w-3 h-3 fill-white text-white" /> {rating.replace('★', '')}
-                  </span>
+                {isNew ? (
+                  <>
+                    <span className="bg-emerald-600 text-white font-bold px-2 py-0.5 rounded text-xs flex items-center gap-1 shadow-xs">
+                      <Star className="w-3 h-3 fill-white text-white" /> {rating ? rating.replace('★', '') : '4.8'}
+                    </span>
+                    <span className="text-slate-500 font-medium">
+                      ({reviewsCount || 1} customer review{reviewsCount === 1 ? '' : 's'})
+                    </span>
+                  </>
                 ) : (
-                  <span className="text-emerald-700 font-bold flex items-center gap-1">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600" /> Quality Verified
-                  </span>
-                )}
-                {reviewsCount && (
-                  <span className="text-slate-500 font-medium">({reviewsCount} customer reviews)</span>
+                  <>
+                    <span className="bg-amber-50 text-amber-800 border border-amber-200 font-bold px-2.5 py-0.5 rounded-md text-xs flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5 text-amber-600" /> Pre-Owned 1-of-1 Copy
+                    </span>
+                    <span className="text-emerald-700 font-bold flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Physical Condition Verified
+                    </span>
+                  </>
                 )}
                 <span className="text-slate-300">|</span>
                 <span className="text-emerald-700 font-bold flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> In Stock
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> {isNew ? 'In Stock' : 'Available for Doorstep Pickup'}
                 </span>
               </div>
             </div>

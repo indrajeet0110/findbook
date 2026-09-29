@@ -390,7 +390,7 @@ export default function ProfilePage() {
       const geoPart = (addressFormData.longitude !== null && addressFormData.latitude !== null && addressFormData.longitude !== undefined && addressFormData.latitude !== undefined)
         ? ` (${Number(addressFormData.longitude).toFixed(4)}, ${Number(addressFormData.latitude).toFixed(4)})`
         : '';
-      const formatted = addressFormData.formatted_address || `${addressFormData.area ? addressFormData.area.trim() + ', ' : ''}${addressFormData.city.trim()} - ${addressFormData.pincode.trim()}${geoPart}`;
+      const formatted = `${[addressFormData.area?.trim(), addressFormData.city?.trim(), addressFormData.state?.trim()].filter(Boolean).join(', ')}${addressFormData.pincode ? ' - ' + addressFormData.pincode.trim() : ''}${geoPart}`;
 
       const payload = {
         area: addressFormData.area ? addressFormData.area.trim() : '',
@@ -681,27 +681,41 @@ export default function ProfilePage() {
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-xs text-[#0B444C]">#{order.order_number}</span>
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                            isDelivered ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'
+                            order.order_status === 'CANCELLED' ? 'bg-rose-100 text-rose-800' : isDelivered ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'
                           }`}>
-                            {order.order_status}
+                            {order.order_status === 'CANCELLED' ? '❌ CANCELLED' : order.order_status}
                           </span>
                         </div>
                         <span className="text-xs font-black text-slate-900">₹{order.total_amount}</span>
                       </div>
 
+                      {order.order_status === 'CANCELLED' && (
+                        <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 space-y-1">
+                          <p className="font-bold flex items-center gap-1.5">
+                            <span>⚠️ We are sorry &mdash; Unable to deliver</span>
+                            <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.2 rounded-full">100% Refunded</span>
+                          </p>
+                          <p className="text-[11px] text-rose-800">
+                            The reseller sold this book outside the platform after your order was placed. Your full payment has been refunded to your account.
+                          </p>
+                        </div>
+                      )}
+
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span>
                             Payment: <strong>{order.payment_method || 'ONLINE'}</strong> &middot;{' '}
-                            <span className={`font-bold ${effectivePaymentStatus === 'PAID' ? 'text-emerald-700' : 'text-amber-700'}`}>
-                              {effectivePaymentStatus === 'PAID' ? '✅ COMPLETED' : '⏳ PENDING (COD)'}
+                            <span className={`font-bold ${order.order_status === 'CANCELLED' ? 'text-rose-700' : effectivePaymentStatus === 'PAID' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                              {order.order_status === 'CANCELLED' ? '💸 FULLY REFUNDED' : effectivePaymentStatus === 'PAID' ? '✅ COMPLETED' : '⏳ PENDING (COD)'}
                             </span>
                           </span>
-                          <span className={`text-[10px] font-mono font-black px-1.5 py-0.2 rounded border ${
-                            isDelivered ? 'bg-slate-100 text-slate-500 border-slate-200' : 'bg-amber-100 text-amber-900 border-amber-300'
-                          }`}>
-                            Delivery OTP: {isDelivered ? '- - - -' : (order.delivery_otp || '')}
-                          </span>
+                          {order.order_status !== 'CANCELLED' && (
+                            <span className={`text-[10px] font-mono font-black px-1.5 py-0.2 rounded border ${
+                              isDelivered ? 'bg-slate-100 text-slate-500 border-slate-200' : 'bg-amber-100 text-amber-900 border-amber-300'
+                            }`}>
+                              Delivery OTP: {isDelivered ? '- - - -' : (order.delivery_otp || '')}
+                            </span>
+                          )}
                         </div>
 
                         <button
@@ -1179,10 +1193,15 @@ export default function ProfilePage() {
                         <div className="text-slate-700 font-medium">
                           {[addr.area, addr.city, addr.state].filter(Boolean).join(', ')} &ndash; <span className="font-extrabold text-slate-900">{addr.pincode}</span>
                         </div>
-                        {addr.formatted_address && (
+                        {(Boolean(addr.latitude && addr.longitude) || addr.formatted_address) && (
                           <div className="text-[11px] text-teal-800 bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200/80 flex items-center gap-1.5 font-mono mt-2 w-fit">
                             <MapPin className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                            <span>{addr.formatted_address}</span>
+                            <span>
+                              {Boolean(addr.latitude && addr.longitude) 
+                                ? `${[addr.area, addr.city, addr.state].filter(Boolean).join(', ')} - ${addr.pincode} (${Number(addr.longitude).toFixed(4)}, ${Number(addr.latitude).toFixed(4)})`
+                                : addr.formatted_address
+                              }
+                            </span>
                           </div>
                         )}
                       </div>

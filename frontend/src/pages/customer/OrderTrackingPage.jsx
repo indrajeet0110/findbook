@@ -173,7 +173,7 @@ export default function OrderTrackingPage() {
       id: 'PICKED_UP',
       title: 'Collected from Reseller Seller',
       desc: 'Pickup OTP verified & seller payout debited from platform',
-      time: order?.pickup_verified_at ? new Date(order.pickup_verified_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Verified Pickup',
+      time: (order?.collected_at || order?.pickup_verified_at) ? new Date(order.collected_at || order.pickup_verified_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Verified Pickup',
       date: 'Reseller Hub',
       icon: Box
     },
@@ -286,6 +286,41 @@ export default function OrderTrackingPage() {
             </button>
           </div>
         </div>
+
+        {/* Reseller Sold Outside Apology Banner if Cancelled */}
+        {rawStatus === 'CANCELLED' && (
+          <div className="bg-gradient-to-r from-rose-50 via-amber-50 to-orange-50 border-2 border-rose-300 rounded-3xl p-6 sm:p-8 space-y-4 shadow-md">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-rose-500 text-white flex items-center justify-center shrink-0 shadow-md">
+                <AlertCircle className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider bg-rose-200 text-rose-950 px-2.5 py-0.5 rounded-full">
+                    Cancellation Notice &amp; Sincere Apology
+                  </span>
+                  <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                    100% Refund Initiated
+                  </span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-black text-rose-950">
+                  We are sincerely sorry &mdash; unable to deliver your book
+                </h2>
+                <p className="text-sm text-slate-700 leading-relaxed font-medium">
+                  We deeply regret to inform you that the reseller sold this book outside the platform after your order was confirmed, so our delivery partner could not collect it. 
+                </p>
+                <div className="p-3.5 bg-white/80 rounded-xl border border-rose-200 space-y-1.5 text-xs text-slate-800">
+                  <p className="font-bold text-rose-900">
+                    &bull; <strong>100% Full Refund:</strong> Your entire payment amount of <strong>₹{orderTotal}</strong> has been refunded back to your account.
+                  </p>
+                  <p className="text-slate-600">
+                    &bull; <strong>Seller Penalty Enforced:</strong> Per FINDBOOKS policy, a strict <strong>15% penalty fee</strong> has been debited from the reseller for breaching the listing agreement.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* STATUS PROGRESSION BANNER (Status-Based, No Map) */}
         <div className="bg-gradient-to-br from-[#08343A] via-[#0B444C] to-[#105963] text-white p-6 sm:p-8 rounded-3xl border border-[#105963]/40 shadow-xl space-y-8">

@@ -6,6 +6,7 @@ import {
   Plus, Shield, Truck, Sparkles, User, Package
 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import BrandLogo from './BrandLogo';
 
 export default function Header({ searchPlaceholder = "Search books by title, author, or subject..." }) {
   const { cartCount, showToast, user, unreadNotificationsCount } = useApp();
@@ -76,19 +77,7 @@ export default function Header({ searchPlaceholder = "Search books by title, aut
             </button>
 
             {/* Brand Logo */}
-            <div
-              onClick={() => navigate('/')}
-              className="flex items-center gap-2.5 cursor-pointer group select-none"
-            >
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-[#0B393E] text-white font-black text-base sm:text-lg flex items-center justify-center shadow-md group-hover:bg-[#08343A] group-hover:scale-105 transition-all">
-                F
-              </div>
-              <div className="flex flex-col">
-                <span className="font-black text-lg sm:text-xl tracking-tight text-[#0B393E] leading-none">
-                  FIND<span className="text-[#F39800]">BOOKS</span>
-                </span>
-              </div>
-            </div>
+            <BrandLogo size="md" />
           </div>
 
           {/* Middle: Spacious E-Commerce Search Bar */}
@@ -272,17 +261,11 @@ export default function Header({ searchPlaceholder = "Search books by title, aut
             <div>
               {/* Drawer Header */}
               <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-                <div
-                  onClick={() => { navigate('/'); setIsDrawerOpen(false); }}
-                  className="flex items-center gap-2.5 cursor-pointer"
-                >
-                  <div className="w-9 h-9 rounded-2xl bg-[#0B393E] text-white font-black text-base flex items-center justify-center shadow-md">
-                    F
-                  </div>
-                  <span className="font-black text-lg tracking-tight text-[#0B393E]">
-                    FIND<span className="text-[#F39800]">BOOKS</span>
-                  </span>
-                </div>
+                <BrandLogo
+                  size="sm"
+                  to="/"
+                  className="cursor-pointer"
+                />
 
                 <button
                   onClick={() => setIsDrawerOpen(false)}

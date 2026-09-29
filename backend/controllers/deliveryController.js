@@ -132,6 +132,7 @@ export const updateDeliveryTaskStatus = async (req, res) => {
     const bookTitle = firstItem.title || 'Academic Book';
 
     // 1. RESELLER BOOK COLLECTION (PICKUP OTP VERIFICATION)
+    // 1. RESELLER BOOK COLLECTION (PICKUP OTP VERIFICATION)
     if (status === 'PICKED_UP') {
       const expectedPickupOtp = order.pickup_otp || (order.order_number ? order.order_number.replace(/\D/g, '').slice(-4) : '4821') || '4821';
       const cleanOtp = (otp || '').trim();
@@ -143,8 +144,11 @@ export const updateDeliveryTaskStatus = async (req, res) => {
         });
       }
 
+      // Stage 1 Completed -> Stage 2 Unlocked
+      order.collection_status = 'COLLECTED';
+      order.collected_at = new Date();
+      order.delivery_status = 'READY_FOR_DISPATCH';
       order.order_status = 'PICKED_UP';
-      order.pickup_verified_at = new Date();
       order.seller_payout_status = 'COMPLETED';
       await order.save();
 
@@ -175,8 +179,8 @@ export const updateDeliveryTaskStatus = async (req, res) => {
         try {
           await Notification.create({
             user_id: bId,
-            title: `📦 Book Collected from Seller`,
-            message: `Your book "${bookTitle}" (Order #${order.order_number}) has been collected from the campus seller and is on its way to you.`,
+            title: `📦 Book Collected from Seller & In Transit`,
+            message: `Your book "${bookTitle}" (Order #${order.order_number}) has been physically collected and verified from the reseller. It is now queued for delivery to your doorstep.`,
             type: 'ORDER_UPDATE',
             is_read: false
           });
@@ -185,7 +189,7 @@ export const updateDeliveryTaskStatus = async (req, res) => {
 
       return res.json({
         success: true,
-        message: `Pickup OTP verified! Order #${order.order_number} marked as Picked Up. Seller payout debited from platform.`,
+        message: `Pickup OTP verified! Book collected and unlocked for customer delivery. Seller payout debited.`,
         data: order
       });
     }
@@ -202,8 +206,9 @@ export const updateDeliveryTaskStatus = async (req, res) => {
         });
       }
 
-      order.order_status = 'DELIVERED';
+      order.delivery_status = 'DELIVERED';
       order.delivered_at = new Date();
+      order.order_status = 'DELIVERED';
       if (order.payment_method === 'COD') {
         order.payment_status = 'PAID'; // COD payment status becomes completed at delivery
       }
@@ -316,12 +321,10 @@ export const reportTaskIssue = async (req, res) => {
       if (buyerId) {
         await Notification.create({
           user_id: buyerId,
-          title: `Order Update: Collection Cancelled for #${order.order_number}`,
-          message: `Your order #${order.order_number} for "${bookTitle}" could not be collected. Reason reported by delivery partner: "${issue_reason.trim()}". ${
-            issue_type === 'SELLER_SOLD_OUTSIDE' 
-              ? 'The seller sold the book outside without removing the listing. A 100% full refund has been initiated to your account.' 
-              : 'A full refund has been initiated.'
-          }`,
+          title: `⚠️ Order #${order.order_number} Cancelled & Refunded (Apology)`,
+          message: issue_type === 'SELLER_SOLD_OUTSIDE' 
+            ? `We are extremely sorry! The reseller unfortunately sold "${bookTitle}" in the offline market after your order was placed, so we are not able to deliver your book. Your order has been cancelled and a 100% full refund has been initiated to your account. Strict penalty charges (15%) have been debited from the seller.`
+            : `Your order #${order.order_number} for "${bookTitle}" could not be collected (Reason: ${issue_reason.trim()}). A 100% full refund has been processed.`,
           type: 'ORDER_UPDATE',
           is_read: false
         });
@@ -371,25 +374,134 @@ export const reportTaskIssue = async (req, res) => {
   }
 };
 
-// @desc    Get completed delivery history from MongoDB Atlas
+// @desc    Collect 15% penalty hand-to-hand (Cash or UPI QR) by delivery partner
+// @route   POST /api/delivery/tasks/:orderId/collect-penalty
+export const collectDoorstepPenalty = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { payment_method = 'CASH', driver_name = 'Delivery Partner', notes = '' } = req.body;
+
+    const order = await Order.findById(orderId).populate('buyer_id');
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    const items = order.items || [];
+    const firstItem = items[0] || {};
+    const bookTitle = firstItem.title || 'Academic Book';
+    const sellerId = firstItem.seller_id;
+
+    const bookActualPrice = items.reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0) || Number(order.total_amount) || 0;
+    const penaltyAmount = Math.max(25, Math.round(bookActualPrice * 0.15));
+
+    order.collection_issue = {
+      has_issue: true,
+      issue_type: 'SELLER_SOLD_OUTSIDE',
+      issue_reason: notes || `Reseller sold book outside in offline market. 15% policy penalty collected via ${payment_method}.`,
+      reported_by_driver: driver_name,
+      reported_at: new Date(),
+      penalty_charged_to_seller: penaltyAmount
+    };
+
+    order.order_status = 'CANCELLED';
+    order.collection_status = 'FAILED';
+    order.delivery_status = 'FAILED';
+    order.seller_payout_status = 'FAILED';
+    await order.save();
+
+    // Record ledger transaction
+    try {
+      await recordSellerPenaltyTransaction(order._id, penaltyAmount, `15% Penalty collected via ${payment_method}`, driver_name);
+    } catch (txnErr) {
+      console.warn('Penalty transaction error:', txnErr.message);
+    }
+
+    // Notify Buyer with Sincere Apology & 100% Refund Details
+    try {
+      const buyerId = order.buyer_id?._id || order.buyer_id;
+      if (buyerId) {
+        await Notification.create({
+          user_id: buyerId,
+          title: `⚠️ Order #${order.order_number} Cancelled & 100% Refunded`,
+          message: `We are extremely sorry! The reseller unfortunately sold "${bookTitle}" in the offline market after your order was placed, so we are not able to deliver your book. Your order has been cancelled and a 100% full refund has been initiated to your account. Strict penalty charges (15%) have been collected from the seller.`,
+          type: 'ORDER_UPDATE',
+          is_read: false
+        });
+      }
+    } catch (nErr) {}
+
+    // Notify Reseller
+    if (sellerId) {
+      try {
+        await Notification.create({
+          user_id: sellerId,
+          title: '⚠️ 15% Cancellation Fee Collected',
+          message: `Your 15% cancellation fee of ₹${penaltyAmount} for Order #${order.order_number} (${bookTitle}) was settled via ${payment_method}. Thank you for cooperating with platform terms.`,
+          type: 'SYSTEM',
+          is_read: false
+        });
+      } catch (sErr) {}
+    }
+
+    res.json({
+      success: true,
+      message: `15% Penalty of ₹${penaltyAmount} successfully collected via ${payment_method}. Order marked Cancelled & Buyer 100% refunded with apology.`,
+      data: {
+        order_number: order.order_number,
+        penalty_amount: penaltyAmount,
+        payment_method,
+        status: 'CANCELLED'
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Get delivery agent past completed/delivered order history
 // @route   GET /api/delivery/history
 export const getDeliveryHistory = async (req, res) => {
   try {
-    const completedOrders = await Order.find({ order_status: 'DELIVERED' })
-      .populate('buyer_id', 'firstName lastName')
+    const orders = await Order.find({
+      order_status: { $in: ['DELIVERED', 'CANCELLED'] }
+    })
+      .populate('buyer_id', 'firstName lastName name email phone')
       .populate('delivery_address_id')
-      .sort({ updatedAt: -1 })
-      .limit(30);
+      .populate('items.seller_id', 'firstName lastName name phone address')
+      .sort({ updatedAt: -1, createdAt: -1 })
+      .limit(50);
 
-    const history = completedOrders.map(o => ({
-      _id: o._id,
-      order_number: o.order_number,
-      customer: o.buyer_id?.firstName ? `${o.buyer_id.firstName} ${o.buyer_id.lastName || ''}`.trim() : 'Customer',
-      address: o.delivery_address_id ? `${o.delivery_address_id.city || 'Destination City'}` : 'Delivery Hub',
-      amount: o.payment_method === 'COD' ? `₹${o.total_amount} (Cash Collected)` : `₹${o.total_amount} (Prepaid UPI)`,
-      deliveredAt: o.updatedAt,
-      earningEarned: '₹60'
-    }));
+    const history = orders.map((order) => {
+      const items = (order.items && order.items.length > 0) ? order.items : [];
+      const firstItem = items[0] || {};
+      const seller = firstItem.seller_id || {};
+
+      const sellerName = firstItem.seller_name || (seller.firstName ? `${seller.firstName} ${seller.lastName || ''}`.trim() : 'Campus Reseller');
+      const sellerAddress = firstItem.pickup_address || seller.address || 'Campus Hub Pickup Point';
+
+      return {
+        _id: order._id,
+        order_number: order.order_number,
+        stage: 'COMPLETED',
+        order_status: order.order_status,
+        payment_method: order.payment_method || 'COD',
+        payment_status: order.payment_status || 'COMPLETED',
+        total_amount: order.total_amount,
+        customerName: order.buyer_id?.firstName ? `${order.buyer_id.firstName} ${order.buyer_id.lastName || ''}`.trim() : (order.buyer_id?.name || 'Customer'),
+        phone: order.buyer_id?.phone || 'Not provided',
+        address: order.delivery_address_id ? 
+          `${order.delivery_address_id.address || ''}, ${order.delivery_address_id.city || ''}, ${order.delivery_address_id.state || ''} - ${order.delivery_address_id.pincode || ''}`
+          : 'Delivery Address Pending',
+        sellerName,
+        sellerAddress,
+        books: items.map(it => it.title || 'Academic Book'),
+        booksCount: items.length || 1,
+        driver_payout_amount: order.driver_payout_amount || 60,
+        completed_at: order.delivered_at || order.updatedAt,
+        collection_issue: order.collection_issue || null,
+        createdAt: order.createdAt
+      };
+    });
 
     res.json({
       success: true,
@@ -400,3 +512,4 @@ export const getDeliveryHistory = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+

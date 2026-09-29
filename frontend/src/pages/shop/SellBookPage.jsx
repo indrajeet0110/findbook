@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import { useApp, getCookie } from '../../context/AppContext';
-import { Check, UploadCloud, BookOpen, MapPin, Sparkles, Tag, ShieldCheck, Image as ImageIcon, Info, Trash2, AlertCircle } from 'lucide-react';
+import { Check, UploadCloud, BookOpen, MapPin, Sparkles, Tag, ShieldCheck, Image as ImageIcon, Info, Trash2, AlertCircle, CheckCircle2, Home, Building2, GraduationCap } from 'lucide-react';
 import { cachedFetch, clientCache } from '../../utils/cache';
 import { SellBookPageSkeleton } from '../../components/skeletons';
 
@@ -155,8 +155,71 @@ export default function SellBookPage() {
     latitude: null,
     longitude: null
   });
-  const [isDetectingGps, setIsDetectingGps] = useState(false);
+
   const [addressErrors, setAddressErrors] = useState({});
+
+  // GPS Location Detection State
+  const [isDetectingGps, setIsDetectingGps] = useState(false);
+
+  // User's Saved Delivery Addresses State (Usable directly for doorstep book pickup collection)
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [selectedSavedAddressId, setSelectedSavedAddressId] = useState(null);
+  const [isLoadingAddresses, setIsLoadingAddresses] = useState(false);
+
+  // Load saved delivery addresses from database
+  useEffect(() => {
+    if (user || accessToken) {
+      setIsLoadingAddresses(true);
+      authFetch(`${vite_back_url}/api/addresses`)
+        .then(res => res.ok ? res.json() : null)
+        .then(data => {
+          const list = Array.isArray(data?.data) ? data.data : (data?.data ? [data.data] : []);
+          setSavedAddresses(list);
+          if (list.length > 0) {
+            // Pick primary address or first available saved delivery address
+            const primary = list.find(a => a.is_primary) || list[0];
+            setSelectedSavedAddressId(primary._id || primary.id);
+            setPickupAddress({
+              tag: primary.tag || 'home',
+              pincode: primary.pincode || '',
+              state: primary.state || '',
+              city: primary.city || '',
+              area: primary.area || '',
+              addressLine1: primary.addressLine1 || primary.address || '',
+              addressLine2: primary.addressLine2 || primary.address_line || '',
+              formatted_address: primary.formatted_address || `${primary.area || ''}, ${primary.city || ''} - ${primary.pincode || ''}`.replace(/^,\s*/, ''),
+              latitude: primary.latitude || null,
+              longitude: primary.longitude || null
+            });
+          }
+        })
+        .catch(err => {
+          console.warn('Could not fetch saved addresses:', err);
+        })
+        .finally(() => {
+          setIsLoadingAddresses(false);
+        });
+    }
+  }, [user, accessToken, vite_back_url]);
+
+  const handleApplySavedAddress = (addr) => {
+    const id = addr._id || addr.id;
+    setSelectedSavedAddressId(id);
+    setPickupAddress({
+      tag: addr.tag || 'home',
+      pincode: addr.pincode || '',
+      state: addr.state || '',
+      city: addr.city || '',
+      area: addr.area || '',
+      addressLine1: addr.addressLine1 || addr.address || '',
+      addressLine2: addr.addressLine2 || addr.address_line || '',
+      formatted_address: addr.formatted_address || `${addr.area || ''}, ${addr.city || ''} - ${addr.pincode || ''}`.replace(/^,\s*/, ''),
+      latitude: addr.latitude || null,
+      longitude: addr.longitude || null
+    });
+    setAddressErrors({});
+    showToast(`📍 Selected "${addr.tag ? addr.tag.toUpperCase() : 'SAVED'}" address for book pickup collection!`, 'teal');
+  };
 
   // TomTom GPS Live Geocoding Handler
   const handleDetectGps = () => {
@@ -427,20 +490,132 @@ export default function SellBookPage() {
                 </div>
               </div>
 
+              {/* Photo Upload Slots (Front, Back, and Price Page MRP Verification) - Placed First for AI Visual Inspection */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                <div className="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <div>
+                    <h3 className="font-extrabold text-[#0B393E] text-base flex items-center gap-2">
+                      <ImageIcon className="w-4 h-4 text-[#0B444C]" />
+                      Book Photos &amp; MRP Verification *
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Upload high clarity photos so AI can inspect physical wear, verify MRP, and predict condition.
+                    </p>
+                  </div>
+                  <span className="text-[10px] bg-teal-50 text-teal-800 border border-teal-200 font-bold px-2.5 py-1 rounded-full w-fit">
+                    ✨ Scanned by AI Valuation Engine
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {/* Front Cover */}
+                  <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center bg-slate-50 hover:bg-slate-100/80 transition flex flex-col items-center justify-center gap-2 relative min-h-[140px] overflow-hidden group">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFileUpload(e, 'image_front_url')}
+                      className="absolute inset-0 opacity-0 cursor-pointer z-10"
+                      disabled={uploadingField === 'image_front_url'}
+                    />
+                    {uploadingField === 'image_front_url' ? (
+                      <span className="text-xs text-[#0B444C] font-bold animate-pulse">Uploading...</span>
+                    ) : images.image_front_url ? (
+                      <div className="space-y-1.5 flex flex-col items-center">
+                        <img
+                          src={images.image_front_url}
+                          alt="Front Cover"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          className="h-16 w-12 object-cover rounded shadow-xs"
+                        />
+                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Front Attached (Click to change)</span>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="text-xs font-bold text-slate-700">Front Cover Photo *</span>
+                        <UploadCloud className="w-6 h-6 text-[#0B444C]" />
+                        <span className="text-[10px] text-slate-500">Shows clear title &amp; cover</span>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Back Cover */}
+                  <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center bg-slate-50 hover:bg-slate-100/80 transition flex flex-col items-center justify-center gap-2 relative min-h-[140px] overflow-hidden group">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFileUpload(e, 'image_back_url')}
+                      className="absolute inset-0 opacity-0 cursor-pointer z-10"
+                      disabled={uploadingField === 'image_back_url'}
+                    />
+                    {uploadingField === 'image_back_url' ? (
+                      <span className="text-xs text-[#0B444C] font-bold animate-pulse">Uploading...</span>
+                    ) : images.image_back_url ? (
+                      <div className="space-y-1.5 flex flex-col items-center">
+                        <img
+                          src={images.image_back_url}
+                          alt="Back Cover"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          className="h-16 w-12 object-cover rounded shadow-xs"
+                        />
+                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Back Attached (Click to change)</span>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="text-xs font-bold text-slate-700">Back Cover Photo</span>
+                        <UploadCloud className="w-6 h-6 text-slate-400" />
+                        <span className="text-[10px] text-slate-500">Shows barcode &amp; back cover</span>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Price Page Image (MRP Verification as in Schema) */}
+                  <div className="border-2 border-dashed border-[#F39800]/60 bg-[#F39800]/5 rounded-xl p-4 text-center hover:bg-[#F39800]/10 transition flex flex-col items-center justify-center gap-2 relative min-h-[140px] overflow-hidden group">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFileUpload(e, 'price_page_image_url')}
+                      className="absolute inset-0 opacity-0 cursor-pointer z-10"
+                      disabled={uploadingField === 'price_page_image_url'}
+                    />
+                    {uploadingField === 'price_page_image_url' ? (
+                      <span className="text-xs text-[#F39800] font-bold animate-pulse">Uploading...</span>
+                    ) : images.price_page_image_url ? (
+                      <div className="space-y-1.5 flex flex-col items-center">
+                        <img
+                          src={images.price_page_image_url}
+                          alt="MRP Page"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          className="h-16 w-12 object-cover rounded shadow-xs"
+                        />
+                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ MRP Page Attached (Click to change)</span>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="text-xs font-bold text-slate-900 flex items-center gap-1">
+                          <ShieldCheck className="w-3.5 h-3.5 text-[#F39800]" /> MRP / Price Page *
+                        </span>
+                        <UploadCloud className="w-6 h-6 text-[#F39800]" />
+                        <span className="text-[10px] text-slate-600">Photo of printed MRP for verification</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {/* Core Book Details Card */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
                 <div className="border-b border-slate-100 pb-3">
                   <h3 className="font-extrabold text-[#0B393E] text-base flex items-center gap-2">
                     <BookOpen className="w-4 h-4 text-[#0B444C]" />
-                    Book Information
+                    Book Information &amp; Pricing
                   </h3>
-                  <p className="text-xs text-slate-500">Enter title, author/publisher, and pricing.</p>
+                  <p className="text-xs text-slate-500">Enter title, author/publisher, and let AI evaluate the condition &amp; price.</p>
                 </div>
 
                 <div className="space-y-4">
-                  {/* Title & Author */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1">
+                  {/* Title, Author & Original Printed MRP (Filled by user manually in upper side) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="space-y-1 sm:col-span-1">
                       <label className="text-xs font-bold text-slate-700">Book Title *</label>
                       <input
                         type="text"
@@ -452,7 +627,7 @@ export default function SellBookPage() {
                       {bookErrors.title && <p className="text-[11px] text-rose-500 font-semibold">{bookErrors.title}</p>}
                     </div>
 
-                    <div className="space-y-1">
+                    <div className="space-y-1 sm:col-span-1">
                       <label className="text-xs font-bold text-slate-700">Author or Publisher *</label>
                       <input
                         type="text"
@@ -462,6 +637,24 @@ export default function SellBookPage() {
                         placeholder="e.g. NCERT / CBSE or R.D. Sharma"
                       />
                       {bookErrors.author_or_publisher && <p className="text-[11px] text-rose-500 font-semibold">{bookErrors.author_or_publisher}</p>}
+                    </div>
+
+                    <div className="space-y-1 sm:col-span-1">
+                      <label className="text-xs font-bold text-slate-900 flex items-center justify-between">
+                        <span>Original MRP (₹) *</span>
+                        <span className="text-[10px] text-slate-500 font-normal">Printed on book</span>
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">₹</span>
+                        <input
+                          type="number"
+                          value={bookData.original_price}
+                          onChange={(e) => setBookData({ ...bookData, original_price: e.target.value })}
+                          className={`w-full pl-8 pr-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden font-bold ${bookErrors.original_price ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C] focus:bg-white'}`}
+                          placeholder="e.g. 399"
+                        />
+                      </div>
+                      {bookErrors.original_price && <p className="text-[10px] text-rose-500 font-semibold">{bookErrors.original_price}</p>}
                     </div>
                   </div>
 
@@ -521,7 +714,9 @@ export default function SellBookPage() {
                           <Tag className="w-3.5 h-3.5 text-[#0B444C]" />
                           Book Condition (Reseller) *
                         </label>
-                        <p className="text-[11px] text-slate-500">Accurate condition ensures fast sales and high student buyer trust.</p>
+                        <p className="text-[11px] text-slate-500">
+                          AI scans your uploaded photos above and original MRP to evaluate condition and fair price.
+                        </p>
                       </div>
 
                       <button
@@ -531,7 +726,7 @@ export default function SellBookPage() {
                         className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B444C] bg-white border border-[#0B444C]/30 hover:bg-[#0B444C]/5 px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50 self-start sm:self-auto"
                       >
                         <Sparkles className="w-3.5 h-3.5 text-teal-600 animate-pulse" />
-                        {isAiValuating ? 'AI Analyzing Book...' : '✨ AI Predict Condition & Price'}
+                        {isAiValuating ? 'AI Analyzing Photos & Book...' : '✨ AI Predict Condition & Price'}
                       </button>
                     </div>
 
@@ -564,7 +759,7 @@ export default function SellBookPage() {
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-black text-teal-950 flex items-center gap-1.5">
                             <Sparkles className="w-3.5 h-3.5 text-teal-600" />
-                            AI Inspection Score: {aiValuationResult.condition_score}/100
+                            AI Visual Inspection Score: {aiValuationResult.condition_score}/100
                           </span>
                           <span className="text-[11px] font-extrabold bg-teal-200/80 text-teal-900 px-2.5 py-0.5 rounded-full">
                             Predicted: {aiValuationResult.predicted_condition}
@@ -592,33 +787,27 @@ export default function SellBookPage() {
                     )}
                   </div>
 
-                  {/* Prices */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {/* Original Price */}
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">Original MRP (₹) *</label>
-                      <input
-                        type="number"
-                        value={bookData.original_price}
-                        onChange={(e) => setBookData({ ...bookData, original_price: e.target.value })}
-                        className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${bookErrors.original_price ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C] focus:bg-white'}`}
-                        placeholder="e.g. 399"
-                      />
-                      {bookErrors.original_price && <p className="text-[10px] text-rose-500 font-semibold">{bookErrors.original_price}</p>}
-                    </div>
-
-                    {/* Expected Price */}
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">Expected Selling Price (₹) *</label>
+                  {/* Resell Expected Selling Price Field */}
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-900 flex items-center justify-between">
+                      <span>Expected Selling Price (₹) *</span>
+                      {Number(bookData.original_price) > 0 && Number(bookData.expected_price) > 0 && (
+                        <span className="text-[11px] font-extrabold text-emerald-700 bg-emerald-100/70 px-2 py-0.5 rounded">
+                          {Math.round(((Number(bookData.original_price) - Number(bookData.expected_price)) / Number(bookData.original_price)) * 100)}% Discount to buyer
+                        </span>
+                      )}
+                    </label>
+                    <div className="relative max-w-md">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">₹</span>
                       <input
                         type="number"
                         value={bookData.expected_price}
                         onChange={(e) => setBookData({ ...bookData, expected_price: e.target.value })}
-                        className={`w-full px-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden ${bookErrors.expected_price ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C] focus:bg-white'}`}
+                        className={`w-full pl-8 pr-3.5 py-2.5 text-sm bg-slate-50 border rounded-xl focus:outline-hidden font-bold ${bookErrors.expected_price ? 'border-rose-500' : 'border-slate-200 focus:border-[#0B444C] focus:bg-white'}`}
                         placeholder="e.g. 179"
                       />
-                      {bookErrors.expected_price && <p className="text-[10px] text-rose-500 font-semibold">{bookErrors.expected_price}</p>}
                     </div>
+                    {bookErrors.expected_price && <p className="text-[10px] text-rose-500 font-semibold">{bookErrors.expected_price}</p>}
                   </div>
 
                   {/* Reseller Estimated Earning Breakdown (15% Platform Fee Transparency) */}
@@ -666,112 +855,6 @@ export default function SellBookPage() {
                 </div>
               </div>
 
-              {/* Photo Upload Slots (Front, Back, and Price Page MRP Verification) */}
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-                <div className="border-b border-slate-100 pb-3">
-                  <h3 className="font-extrabold text-[#0B393E] text-base flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-[#0B444C]" />
-                    Book Photos &amp; MRP Verification
-                  </h3>
-                  <p className="text-xs text-slate-500">Upload high clarity photos to boost buyer trust and verify original MRP.</p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {/* Front Cover */}
-                  <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center bg-slate-50 hover:bg-slate-100/80 transition flex flex-col items-center justify-center gap-2 relative min-h-[140px] overflow-hidden group">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => handleFileUpload(e, 'image_front_url')}
-                      className="absolute inset-0 opacity-0 cursor-pointer z-10"
-                      disabled={uploadingField === 'image_front_url'}
-                    />
-                    {uploadingField === 'image_front_url' ? (
-                      <span className="text-xs text-[#0B444C] font-bold animate-pulse">Uploading to Cloudinary...</span>
-                    ) : images.image_front_url ? (
-                      <div className="space-y-1.5 flex flex-col items-center">
-                        <img
-                          src={images.image_front_url}
-                          alt="Front Cover"
-                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                          className="h-16 w-12 object-cover rounded shadow-xs"
-                        />
-                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Front Attached (Click to change)</span>
-                      </div>
-                    ) : (
-                      <>
-                        <span className="text-xs font-bold text-slate-700">Front Cover Photo *</span>
-                        <UploadCloud className="w-6 h-6 text-[#0B444C]" />
-                        <span className="text-[10px] text-slate-500">Shows clear title &amp; cover</span>
-                      </>
-                    )}
-                  </div>
-
-                  {/* Back Cover */}
-                  <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center bg-slate-50 hover:bg-slate-100/80 transition flex flex-col items-center justify-center gap-2 relative min-h-[140px] overflow-hidden group">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => handleFileUpload(e, 'image_back_url')}
-                      className="absolute inset-0 opacity-0 cursor-pointer z-10"
-                      disabled={uploadingField === 'image_back_url'}
-                    />
-                    {uploadingField === 'image_back_url' ? (
-                      <span className="text-xs text-[#0B444C] font-bold animate-pulse">Uploading to Cloudinary...</span>
-                    ) : images.image_back_url ? (
-                      <div className="space-y-1.5 flex flex-col items-center">
-                        <img
-                          src={images.image_back_url}
-                          alt="Back Cover"
-                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                          className="h-16 w-12 object-cover rounded shadow-xs"
-                        />
-                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Back Attached (Click to change)</span>
-                      </div>
-                    ) : (
-                      <>
-                        <span className="text-xs font-bold text-slate-700">Back Cover Photo</span>
-                        <UploadCloud className="w-6 h-6 text-slate-400" />
-                        <span className="text-[10px] text-slate-500">Shows barcode &amp; back cover</span>
-                      </>
-                    )}
-                  </div>
-
-                  {/* Price Page Image (MRP Verification as in Schema) */}
-                  <div className="border-2 border-dashed border-[#F39800]/60 bg-[#F39800]/5 rounded-xl p-4 text-center hover:bg-[#F39800]/10 transition flex flex-col items-center justify-center gap-2 relative min-h-[140px] overflow-hidden group">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => handleFileUpload(e, 'price_page_image_url')}
-                      className="absolute inset-0 opacity-0 cursor-pointer z-10"
-                      disabled={uploadingField === 'price_page_image_url'}
-                    />
-                    {uploadingField === 'price_page_image_url' ? (
-                      <span className="text-xs text-[#F39800] font-bold animate-pulse">Uploading to Cloudinary...</span>
-                    ) : images.price_page_image_url ? (
-                      <div className="space-y-1.5 flex flex-col items-center">
-                        <img
-                          src={images.price_page_image_url}
-                          alt="MRP Page"
-                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                          className="h-16 w-12 object-cover rounded shadow-xs"
-                        />
-                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ MRP Page Attached (Click to change)</span>
-                      </div>
-                    ) : (
-                      <>
-                        <span className="text-xs font-bold text-slate-900 flex items-center gap-1">
-                          <ShieldCheck className="w-3.5 h-3.5 text-[#F39800]" /> MRP / Price Page *
-                        </span>
-                        <UploadCloud className="w-6 h-6 text-[#F39800]" />
-                        <span className="text-[10px] text-slate-600">Photo of printed MRP for verification</span>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-              </div>
-
             </div>
           )}
 
@@ -801,6 +884,80 @@ export default function SellBookPage() {
                     <span>GPS Formatted: <strong>{pickupAddress.formatted_address}</strong></span>
                   </div>
                   <span className="text-[10px] font-bold bg-teal-200/70 text-teal-900 px-2 py-0.5 rounded">TomTom Verified</span>
+                </div>
+              )}
+
+              {/* Saved Delivery Addresses Selector (Usable for Pickup) */}
+              {savedAddresses.length > 0 && (
+                <div className="space-y-3 bg-slate-50/80 p-4 rounded-2xl border border-slate-200">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-[#0B444C] flex items-center gap-1.5 uppercase tracking-wider">
+                      <Home className="w-3.5 h-3.5 text-[#F39800]" />
+                      Saved Delivery Addresses ({savedAddresses.length})
+                    </span>
+                    <span className="text-[10px] bg-teal-100 text-teal-800 font-bold px-2 py-0.5 rounded">
+                      Usable for Courier Collection
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {savedAddresses.map((addr) => {
+                      const addrId = addr._id || addr.id;
+                      const isSelected = selectedSavedAddressId === addrId;
+                      const street = addr.addressLine1 || addr.address || '';
+                      const locality = [addr.addressLine2 || addr.address_line, addr.area, addr.city, addr.state].filter(Boolean).join(', ');
+
+                      return (
+                        <div
+                          key={addrId}
+                          onClick={() => handleApplySavedAddress(addr)}
+                          className={`p-3.5 rounded-xl border-2 transition cursor-pointer flex flex-col justify-between gap-2 text-left relative ${
+                            isSelected
+                              ? 'border-[#0B444C] bg-[#0B444C]/5 ring-1 ring-[#0B444C] shadow-xs'
+                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-black uppercase text-slate-800 flex items-center gap-1">
+                                {addr.tag === 'home' && <Home className="w-3.5 h-3.5 text-[#0B444C]" />}
+                                {addr.tag === 'work' && <Building2 className="w-3.5 h-3.5 text-[#0B444C]" />}
+                                {addr.tag === 'college' && <GraduationCap className="w-3.5 h-3.5 text-[#0B444C]" />}
+                                {addr.tag || 'Saved'} Address
+                              </span>
+                              {addr.is_primary && (
+                                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-[#0B444C] text-white">
+                                  PRIMARY
+                                </span>
+                              )}
+                            </div>
+
+                            <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                              isSelected ? 'border-[#0B444C] bg-[#0B444C]' : 'border-slate-300 bg-white'
+                            }`}>
+                              {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                            </div>
+                          </div>
+
+                          <div className="text-xs space-y-0.5 text-slate-600">
+                            <p className="font-bold text-slate-900 line-clamp-1">{street || 'Address'}</p>
+                            <p className="text-[11px] text-slate-500 line-clamp-2">{locality} &ndash; <strong className="text-slate-800">{addr.pincode}</strong></p>
+                          </div>
+
+                          <div className="pt-1 border-t border-slate-100 flex items-center justify-between text-[10px]">
+                            <span className={isSelected ? 'text-[#0B444C] font-bold' : 'text-slate-400'}>
+                              {isSelected ? '✓ Selected for Pickup' : 'Click to use this address'}
+                            </span>
+                            {addr.formatted_address && (
+                              <span className="text-teal-700 font-semibold truncate max-w-[120px]">
+                                GPS Verified
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -901,6 +1058,17 @@ export default function SellBookPage() {
                     {addressErrors.addressLine2 && <p className="text-[10px] text-rose-500 font-semibold">{addressErrors.addressLine2}</p>}
                   </div>
                 </div>
+
+                {/* Terms Agreement in Form Step 2 */}
+                <div className="bg-amber-50/70 border border-amber-200/90 rounded-xl p-4 text-xs space-y-2 text-amber-950 mt-4">
+                  <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                    <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>Reseller Fulfillment Policy Agreement</span>
+                  </div>
+                  <p className="text-[11px] text-amber-900/90 leading-relaxed">
+                    By submitting this listing, you confirm that you will keep the physical book safely stored. While active on FINDBOOKS, you do not need to sell outside. You can delete your listing at any time for free before a customer places an order. If you sell outside after an order is placed, a <strong>strict 15% cancellation fee</strong> will be deducted from your account.
+                  </p>
+                </div>
               </div>
             </div>
           )}
@@ -956,17 +1124,29 @@ export default function SellBookPage() {
             </div>
 
             {/* Mandatory Reseller Policy Notice */}
-            <div className="bg-amber-50/90 border border-amber-300 rounded-xl p-3.5 space-y-1.5 text-xs text-amber-950">
-              <div className="flex items-center gap-1.5 font-black text-amber-900">
+            <div className="bg-amber-50/90 border border-amber-300 rounded-2xl p-4 space-y-3 text-xs text-amber-950 shadow-2xs">
+              <div className="flex items-center gap-1.5 font-black text-amber-900 text-sm">
                 <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>Mandatory Reseller Policy</span>
+                <span>Mandatory Reseller Policy &amp; Terms</span>
               </div>
-              <p className="text-[11px] leading-relaxed text-amber-900/90">
-                While this book is listed on <strong>FINDBOOKS</strong>, you must <strong>NOT sell it in the offline market without deleting the listing first</strong>.
-              </p>
-              <p className="text-[11px] leading-relaxed text-amber-900/90 pt-1 border-t border-amber-200">
-                ⚠️ If our delivery partner arrives for pickup and the book is unavailable because you sold it outside, <strong>the 15% platform commission will still be charged to your seller account</strong>, and an automated cancellation notification with this valid reason will be dispatched to the buyer.
-              </p>
+              <ul className="space-y-2 text-[11px] leading-relaxed text-amber-900/90">
+                <li className="flex items-start gap-1.5">
+                  <span className="text-amber-600 font-bold">•</span>
+                  <span><strong>Do not sell outside while listed:</strong> While this book is active on FINDBOOKS, you do not need to sell it outside in the offline market.</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-amber-600 font-bold">•</span>
+                  <span><strong>Free deletion before purchase:</strong> If you ever wish to sell outside, you are able to delete your listing from your dashboard at any time <em>as long as no customer has purchased it yet</em>.</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-rose-600 font-bold">•</span>
+                  <span className="text-rose-950 font-bold"><strong>Strict 15% Penalty:</strong> If a customer purchases your book and you sell it outside, <strong>you must strictly pay the 15% platform penalty charges</strong> debited directly from your account.</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-teal-700 font-bold">•</span>
+                  <span className="text-teal-950"><strong>Customer Apology Notice:</strong> If a book is sold outside, the customer is immediately informed with a sincere apology message: <em>"We are sorry, the reseller has sold their book outside so we are not able to deliver your book(s)"</em> and granted a 100% full refund.</span>
+                </li>
+              </ul>
             </div>
 
             <div className="pt-2">
@@ -981,13 +1161,13 @@ export default function SellBookPage() {
               )}
 
               {step === 2 && (
-                <div className="space-y-2">
+                <div className="space-y-3">
                   <button
                     type="button"
                     onClick={handleSubmit}
                     className="w-full py-3.5 bg-[#F39800] hover:bg-[#E08B00] text-slate-950 font-extrabold text-sm rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2"
                   >
-                    Submit Listing &rarr;
+                    Submit &amp; List Resell Book &rarr;
                   </button>
                   <button
                     type="button"

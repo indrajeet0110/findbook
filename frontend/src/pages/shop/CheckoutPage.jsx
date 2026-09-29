@@ -401,7 +401,7 @@ export default function CheckoutPage() {
       const geoPart = (addressFormData.longitude !== null && addressFormData.latitude !== null && addressFormData.longitude !== undefined && addressFormData.latitude !== undefined)
         ? ` (${Number(addressFormData.longitude).toFixed(4)}, ${Number(addressFormData.latitude).toFixed(4)})`
         : '';
-      const formatted = addressFormData.formatted_address || `${addressFormData.area ? addressFormData.area.trim() + ', ' : ''}${addressFormData.city.trim()} - ${addressFormData.pincode.trim()}${geoPart}`;
+      const formatted = `${[addressFormData.area?.trim(), addressFormData.city?.trim(), addressFormData.state?.trim()].filter(Boolean).join(', ')}${addressFormData.pincode ? ' - ' + addressFormData.pincode.trim() : ''}${geoPart}`;
 
       const payload = {
         pincode: addressFormData.pincode.trim(),

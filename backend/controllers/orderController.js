@@ -103,7 +103,9 @@ export const createOrder = async (req, res) => {
       }
     }
 
-    const estimatedDriverEarnings = Math.round(Math.max(35, (Number(total_amount) || 0) * 0.1) * 0.75);
+    const hasResellItems = embeddedItems.some(it => (it.book_type || '').toLowerCase() === 'reseller' || it.seller_id);
+    const collection_status = hasResellItems ? 'PENDING' : 'NOT_APPLICABLE';
+    const delivery_status = hasResellItems ? 'WAITING_COLLECTION' : 'READY_FOR_DISPATCH';
 
     const newOrder = new Order({
       order_number,
@@ -115,6 +117,8 @@ export const createOrder = async (req, res) => {
       payment_status: (payment_method === 'COD') ? 'PENDING' : 'PAID',
       pickup_otp,
       delivery_otp,
+      collection_status,
+      delivery_status,
       seller_payout_amount: totalSellerEarnings,
       seller_payout_status: 'PENDING',
       driver_payout_amount: estimatedDriverEarnings,
@@ -262,7 +266,9 @@ export const getSellerOrders = async (req, res) => {
         payment_status: order.payment_status,
         pickup_otp: order.pickup_otp,
         delivery_otp: order.delivery_otp,
-        pickup_verified_at: order.pickup_verified_at,
+        collection_status: order.collection_status || (order.order_status === 'PLACED' ? 'PENDING' : 'COLLECTED'),
+        delivery_status: order.delivery_status || 'WAITING_COLLECTION',
+        collected_at: order.collected_at || null,
         seller_payout_amount: order.seller_payout_amount || myItems.reduce((s, it) => s + Math.round((it.price || 0) * (it.quantity || 1) * 0.85), 0),
         seller_payout_status: order.seller_payout_status || (order.order_status === 'PLACED' ? 'PENDING' : 'COMPLETED'),
         items: myItems,
@@ -393,10 +399,13 @@ export const updateOrderStatus = async (req, res) => {
     order.order_status = status;
 
     if (status === 'PICKED_UP') {
-      order.pickup_verified_at = new Date();
+      order.collection_status = 'COLLECTED';
+      order.collected_at = new Date();
+      order.delivery_status = 'READY_FOR_DISPATCH';
       order.seller_payout_status = 'COMPLETED';
       await completeSellerPayout(order._id);
     } else if (status === 'DELIVERED') {
+      order.delivery_status = 'DELIVERED';
       order.delivered_at = new Date();
       if (order.payment_method === 'COD') {
         order.payment_status = 'PAID';
@@ -731,17 +740,27 @@ export const rateOrderAndBooks = async (req, res) => {
     const updatedBooks = [];
 
     for (const item of items) {
+      // Ratings apply on NEW books only because old/resell books are one-time purchases and become invisible from catalog
+      const isResellItem = item.book_type === 'reseller' || item.is_resell || Boolean(item.condition && item.condition !== 'Brand New');
+      if (isResellItem) {
+        // Skip updating catalog rating for old/resell books
+        continue;
+      }
+
       let bookToUpdate = null;
       if (item.book_id && String(item.book_id).match(/^[0-9a-fA-F]{24}$/)) {
         bookToUpdate = await Book.findById(item.book_id);
       }
 
-      // If not found by ID (or if it's matching catalog book with same title)
+      // If not found by ID (or if it's matching catalog new book with same title)
       if (!bookToUpdate && item.title) {
-        bookToUpdate = await Book.findOne({ title: new RegExp(`^${item.title.trim()}$`, 'i') });
+        bookToUpdate = await Book.findOne({ 
+          title: new RegExp(`^${item.title.trim()}$`, 'i'),
+          $or: [{ bookType: 'new' }, { isNewBook: true }, { is_resell: { $ne: true } }]
+        });
       }
 
-      if (bookToUpdate) {
+      if (bookToUpdate && (bookToUpdate.bookType === 'new' || bookToUpdate.isNewBook || !bookToUpdate.is_resell)) {
         const currentAvg = Number(bookToUpdate.rating_avg) || 4.5;
         const currentCount = Number(bookToUpdate.ratings_count) || 1;
         const newCount = currentCount + 1;

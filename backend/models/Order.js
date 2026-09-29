@@ -67,11 +67,13 @@ const orderSchema = new mongoose.Schema({
     default: () => Math.floor(1000 + Math.random() * 9000).toString(),
     trim: true
   },
-  pickup_verified_at: {
-    type: Date
-  },
   delivered_at: {
-    type: Date
+    type: Date,
+    default: null
+  },
+  delivery_eta: {
+    type: Date,
+    default: null
   },
   seller_payout_status: {
     type: String,
@@ -118,16 +120,51 @@ const orderSchema = new mongoose.Schema({
     default: 'PLACED',
     required: true
   },
-  delivery_eta: {
-    type: Date
+  // 2-Stage Lifecycle Fields (Collections vs Deliveries)
+  collection_status: {
+    type: String,
+    enum: ['NOT_APPLICABLE', 'PENDING', 'ASSIGNED', 'COLLECTED', 'FAILED'],
+    default: 'PENDING'
+  },
+  collection_agent_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  collection_agent_name: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  collection_agent_phone: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  collected_at: {
+    type: Date,
+    default: null
+  },
+
+  delivery_status: {
+    type: String,
+    enum: ['WAITING_COLLECTION', 'READY_FOR_DISPATCH', 'ASSIGNED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'FAILED'],
+    default: 'WAITING_COLLECTION'
+  },
+  delivery_agent_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
   },
   delivery_agent_name: {
     type: String,
-    trim: true
+    trim: true,
+    default: ''
   },
   delivery_agent_phone: {
     type: String,
-    trim: true
+    trim: true,
+    default: ''
   },
   collection_issue: {
     has_issue: { type: Boolean, default: false },
