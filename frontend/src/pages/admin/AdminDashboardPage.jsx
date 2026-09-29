@@ -3371,7 +3371,15 @@ export default function AdminDashboardPage() {
             {/* Summary Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
               {[
-                { label: 'Platform Credits', value: transactionSummary.total_platform_credit, color: 'emerald', icon: ArrowDownLeft },
+                { 
+                  label: 'Platform Credits', 
+                  value: transactionSummary.net_platform_credit !== undefined 
+                    ? transactionSummary.net_platform_credit 
+                    : Math.max(0, (transactionSummary.total_platform_credit || 0) - ((transactionSummary.total_seller_payouts || 0) + (transactionSummary.total_delivery_payouts || 0) + (transactionSummary.total_refunds || 0))),
+                  subtext: `Net Balance (Debits Subtracted)`,
+                  color: 'emerald', 
+                  icon: ArrowDownLeft 
+                },
                 { label: 'Seller Payouts', value: transactionSummary.total_seller_payouts, color: 'sky', icon: ArrowUpRight },
                 { label: 'Delivery Payouts', value: transactionSummary.total_delivery_payouts, color: 'amber', icon: Truck },
                 { label: 'Platform Commission', value: transactionSummary.total_platform_commission, color: 'violet', icon: Sparkles },
@@ -3379,7 +3387,7 @@ export default function AdminDashboardPage() {
               ].map((card) => {
                 const Icon = card.icon;
                 return (
-                  <div key={card.label} className={`bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2`}>
+                  <div key={card.label} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-1.5">
                     <div className="flex items-center gap-2">
                       <div className={`w-8 h-8 rounded-xl bg-${card.color}-100 flex items-center justify-center`}>
                         <Icon className={`w-4 h-4 text-${card.color}-600`} />
@@ -3387,6 +3395,11 @@ export default function AdminDashboardPage() {
                       <span className="text-[10px] font-bold text-slate-500 uppercase">{card.label}</span>
                     </div>
                     <div className="text-lg font-black text-slate-900">₹{(card.value || 0).toLocaleString()}</div>
+                    {card.subtext && (
+                      <div className="text-[9.5px] font-bold text-emerald-700 truncate">
+                        {card.subtext}
+                      </div>
+                    )}
                   </div>
                 );
               })}

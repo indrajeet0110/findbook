@@ -224,9 +224,9 @@ export const completeSellerPayout = async (orderId) => {
 
 /**
  * Helper called when delivery partner verifies Delivery OTP from Customer:
- * 1. If COD, marks PLATFORM_CREDIT transaction as COMPLETED (Cash received from customer)
- * 2. Marks DELIVERY_PAYOUT transaction as COMPLETED (Delivery driver earnings confirmed)
- * 3. Marks PLATFORM_COMMISSION as COMPLETED
+ * 1. For Prepaid orders: Marks PLATFORM_CREDIT, DELIVERY_PAYOUT, PLATFORM_COMMISSION as COMPLETED
+ * 2. For COD orders: Marks DELIVERY_PAYOUT and PLATFORM_COMMISSION as COMPLETED, 
+ *    while PLATFORM_CREDIT stays PENDING until driver deposits cash to platform via UPI / EOD Hub.
  */
 export const completeDeliveryAndCodTransactions = async (orderId) => {
   try {
@@ -234,11 +234,19 @@ export const completeDeliveryAndCodTransactions = async (orderId) => {
     const order = await Order.findById(orderId);
     if (!order) return;
 
-    // Update Platform Credit (e.g. COD cash collected) and Delivery Driver Earnings to COMPLETED
-    await Transaction.updateMany(
-      { order_id: orderId, category: { $in: ['PLATFORM_CREDIT', 'DELIVERY_PAYOUT', 'PLATFORM_COMMISSION'] } },
-      { $set: { status: 'COMPLETED' } }
-    );
+    if (order.payment_method === 'COD') {
+      // For COD: Driver earned payout & platform commission is recognized, but cash is still in driver's hand (Pending platform deposit)
+      await Transaction.updateMany(
+        { order_id: orderId, category: { $in: ['DELIVERY_PAYOUT', 'PLATFORM_COMMISSION'] } },
+        { $set: { status: 'COMPLETED' } }
+      );
+    } else {
+      // For Prepaid orders: Platform already has the funds, mark all COMPLETED
+      await Transaction.updateMany(
+        { order_id: orderId, category: { $in: ['PLATFORM_CREDIT', 'DELIVERY_PAYOUT', 'PLATFORM_COMMISSION'] } },
+        { $set: { status: 'COMPLETED' } }
+      );
+    }
   } catch (err) {
     console.error('Error completing delivery transactions:', err.message);
   }
@@ -454,6 +462,13 @@ export const getAllTransactions = async (req, res) => {
       if (item._id === 'PLATFORM_COMMISSION') summary.total_platform_commission = item.totalAmount;
       if (item._id === 'CUSTOMER_REFUND') summary.total_refunds = item.totalAmount;
     });
+
+    // Minus all debits (driver payouts, seller payouts, refunds) from gross platform credits
+    summary.gross_platform_credit = summary.total_platform_credit;
+    const totalDebits = summary.total_seller_payouts + summary.total_delivery_payouts + summary.total_refunds;
+    summary.total_debits = totalDebits;
+    summary.total_platform_credit = Math.max(0, summary.gross_platform_credit - totalDebits);
+    summary.net_platform_credit = summary.total_platform_credit;
 
     res.json({
       success: true,

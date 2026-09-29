@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useNavigate } from 'react-router-dom';
 import {
   Truck, Navigation, Phone, CheckCircle2, Clock, MapPin, Package,
   DollarSign, RefreshCw, KeyRound, Check, X, LogOut, Search,
-  UserCheck, ShieldCheck, PhoneCall, AlertCircle, ArrowUpRight, Menu, Map as MapIcon
+  UserCheck, ShieldCheck, PhoneCall, AlertCircle, ArrowUpRight, Sparkles,Menu, Map as MapIcon
 } from 'lucide-react';
 import TomTomMap from '../../components/TomTomMap';
 import BrandLogo from '../../components/BrandLogo';
@@ -1116,28 +1116,39 @@ export default function DeliveryPartnerPage() {
                       <th className="py-2.5 px-3">ORDER #</th>
                       <th className="py-2.5 px-3">CUSTOMER</th>
                       <th className="py-2.5 px-3">DESTINATION</th>
-                      <th className="py-2.5 px-3">PAYMENT COLLECTED</th>
+                      <th className="py-2.5 px-3">COLLECTED</th>
+                      <th className="py-2.5 px-3">RIDER EARNING</th>
                       <th className="py-2.5 px-3">STATUS</th>
                       <th className="py-2.5 px-3 text-right">DELIVERED TIME</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {completedTasks.map((comp) => (
-                      <tr key={comp._id} className="hover:bg-slate-50 transition">
-                        <td className="py-3 px-3 font-mono font-bold text-[#142534]">{comp.order_number}</td>
-                        <td className="px-3 font-semibold text-slate-900">{comp.customer}</td>
-                        <td className="px-3 text-slate-600">{comp.address}</td>
-                        <td className="px-3 font-bold text-slate-900">{comp.amount}</td>
-                        <td className="px-3">
-                          <span className="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded">
-                            DELIVERED
-                          </span>
-                        </td>
-                        <td className="px-3 text-right text-slate-500">
-                          {new Date(comp.deliveredAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </td>
-                      </tr>
-                    ))}
+                    {completedTasks.map((comp) => {
+                      const amountNum = parseFloat(String(comp.amount || '0').replace(/[^\d.]/g, '')) || 350;
+                      const estFee = Math.max(35, Math.round(amountNum * 0.1));
+                      const driverPay = Math.round(estFee * 0.75);
+                      return (
+                        <tr key={comp._id} className="hover:bg-slate-50 transition">
+                          <td className="py-3 px-3 font-mono font-bold text-[#142534]">{comp.order_number}</td>
+                          <td className="px-3 font-semibold text-slate-900">{comp.customer}</td>
+                          <td className="px-3 text-slate-600">{comp.address}</td>
+                          <td className="px-3 font-bold text-slate-900">{comp.amount}</td>
+                          <td className="px-3">
+                            <span className="text-emerald-700 font-extrabold text-xs flex items-center gap-1">
+                              +₹{driverPay} <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                            </span>
+                          </td>
+                          <td className="px-3">
+                            <span className="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded">
+                              DELIVERED
+                            </span>
+                          </td>
+                          <td className="px-3 text-right text-slate-500">
+                            {new Date(comp.deliveredAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

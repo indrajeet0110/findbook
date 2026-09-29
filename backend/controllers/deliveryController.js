@@ -711,7 +711,7 @@ export const depositDriverCodUpi = async (req, res) => {
     const settledOrderIds = undepositedOrders.map(o => o._id);
     const settledOrderNumbers = undepositedOrders.map(o => `#${o.order_number}`).join(', ');
 
-    // Mark orders as deposited via UPI
+    // Mark orders as deposited via UPI and transition their PLATFORM_CREDIT to COMPLETED
     if (settledOrderIds.length > 0) {
       await Order.updateMany(
         { _id: { $in: settledOrderIds } },
@@ -723,42 +723,52 @@ export const depositDriverCodUpi = async (req, res) => {
           } 
         }
       );
-    }
 
-    // Record Platform Credit Ledger Entry for the In-App UPI deposit
-    const txnId = `TXN-COD-DEP-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-    const depositTxn = await Transaction.create({
-      transaction_id: txnId,
-      recipient_name: 'FINDBOOKS Platform Main Balance',
-      role: 'platform',
-      category: 'PLATFORM_CREDIT',
-      direction: 'CREDIT',
-      amount: depositAmount,
-      currency: 'INR',
-      payment_method: 'UPI',
-      payment_gateway_ref: upi_ref_id,
-      status: 'COMPLETED',
-      statement: `COD Cash Settlement: ₹${depositAmount} deposited to platform by Driver ${driver_name} via In-App UPI (Ref: ${upi_ref_id}). Settled ${settledOrderIds.length} orders (${settledOrderNumbers || 'Direct Balance Clearance'}).`,
-      breakdown: {
-        book_price: depositAmount,
-        platform_commission: 0,
-        seller_earnings: 0,
-        delivery_fee: 0,
-        delivery_earnings: 0
-      },
-      metadata: {
-        driver_name,
-        settled_orders_count: settledOrderIds.length,
-        settled_order_ids: settledOrderIds,
-        settlement_method: 'UPI_DRIVER'
-      }
-    });
+      // Settle the pending PLATFORM_CREDIT transactions for these specific orders
+      await Transaction.updateMany(
+        { order_id: { $in: settledOrderIds }, category: 'PLATFORM_CREDIT' },
+        { 
+          $set: { 
+            status: 'COMPLETED',
+            payment_gateway_ref: upi_ref_id,
+            payment_method: 'UPI'
+          } 
+        }
+      );
+    } else {
+      // Record Standalone Platform Credit Ledger Entry only if not tied to existing order transactions
+      const txnId = `TXN-COD-DEP-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+      await Transaction.create({
+        transaction_id: txnId,
+        recipient_name: 'FINDBOOKS Platform Main Balance',
+        role: 'platform',
+        category: 'PLATFORM_CREDIT',
+        direction: 'CREDIT',
+        amount: depositAmount,
+        currency: 'INR',
+        payment_method: 'UPI',
+        payment_gateway_ref: upi_ref_id,
+        status: 'COMPLETED',
+        statement: `COD Cash Settlement: ₹${depositAmount} deposited to platform by Driver ${driver_name} via In-App UPI (Ref: ${upi_ref_id}). Direct Balance Clearance.`,
+        breakdown: {
+          book_price: depositAmount,
+          platform_commission: 0,
+          seller_earnings: 0,
+          delivery_fee: 0,
+          delivery_earnings: 0
+        },
+        metadata: {
+          driver_name,
+          settled_orders_count: 0,
+          settlement_method: 'UPI_DRIVER'
+        }
+      });
+    }
 
     res.json({
       success: true,
       message: `₹${depositAmount} COD Cash successfully deposited into FINDBOOKS Platform Balance via UPI!`,
       data: {
-        transaction_id: txnId,
         deposited_amount: depositAmount,
         settled_orders_count: settledOrderIds.length,
         deposited_at: new Date()
@@ -801,43 +811,57 @@ export const acknowledgeEodHubCashDeposit = async (req, res) => {
           } 
         }
       );
-    }
 
-    // Record Platform Cash Drawer Credit Ledger Entry
-    const txnId = `TXN-EOD-CASH-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-    await Transaction.create({
-      transaction_id: txnId,
-      recipient_name: 'Central Hub Physical Cash Drawer',
-      role: 'platform',
-      category: 'PLATFORM_CREDIT',
-      direction: 'CREDIT',
-      amount: depositAmount,
-      currency: 'INR',
-      payment_method: 'COD',
-      status: 'COMPLETED',
-      statement: `EOD Physical Cash Handover: ₹${depositAmount} received from Driver ${driver_name} at Central Logistics Hub. Verified by ${admin_name}. ${notes ? `Notes: ${notes}` : ''}`,
-      breakdown: {
-        book_price: depositAmount,
-        platform_commission: 0,
-        seller_earnings: 0,
-        delivery_fee: 0,
-        delivery_earnings: 0
-      },
-      metadata: {
-        driver_name,
-        admin_name,
-        settled_orders_count: settledOrderIds.length,
-        settlement_method: 'EOD_HUB_ADMIN',
-        notes
-      }
-    });
+      // Settle the pending PLATFORM_CREDIT transactions for these specific orders
+      await Transaction.updateMany(
+        { order_id: { $in: settledOrderIds }, category: 'PLATFORM_CREDIT' },
+        { 
+          $set: { 
+            status: 'COMPLETED',
+            payment_method: 'COD'
+          } 
+        }
+      );
+    } else {
+      // Record Platform Cash Drawer Credit Ledger Entry only if not tied to individual order transactions
+      const txnId = `TXN-EOD-CASH-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+      await Transaction.create({
+        transaction_id: txnId,
+        recipient_name: 'Central Hub Physical Cash Drawer',
+        role: 'platform',
+        category: 'PLATFORM_CREDIT',
+        direction: 'CREDIT',
+        amount: depositAmount,
+        currency: 'INR',
+        payment_method: 'COD',
+        status: 'COMPLETED',
+        statement: `EOD Physical Cash Handover: ₹${depositAmount} received from Driver ${driver_name} at Central Logistics Hub. Verified by ${admin_name}. ${notes ? `Notes: ${notes}` : ''}`,
+        breakdown: {
+          book_price: depositAmount,
+          platform_commission: 0,
+          seller_earnings: 0,
+          delivery_fee: 0,
+          delivery_earnings: 0
+        },
+        metadata: {
+          driver_name,
+          admin_name,
+          settled_orders_count: 0,
+          settlement_method: 'EOD_HUB_ADMIN',
+          notes
+        }
+      });
+    }
 
     res.json({
       success: true,
       message: `Physical cash handover of ₹${depositAmount} from ${driver_name} acknowledged & credited to Platform Ledger!`,
       data: {
-        transaction_id: txnId,
         deposited_amount: depositAmount,
+        settled_orders_count: settledOrderIds.length,
+        acknowledged_by: admin_name
+      }
+    });
         settled_orders_count: settledOrderIds.length,
         acknowledged_by: admin_name
       }
