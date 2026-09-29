@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Cart from '../models/Cart.js';
 import Book from '../models/Book.js';
 
@@ -6,7 +7,7 @@ import Book from '../models/Book.js';
 // @access  Private
 export const getCart = async (req, res) => {
   try {
-    const userId = req.user._id || req.user.id;
+    const userId = req.user?._id || req.user?.id;
     let cart = await Cart.findOne({ user_id: userId })
       .populate({
         path: 'items.book_id',
@@ -34,14 +35,15 @@ export const getCart = async (req, res) => {
 // @access  Private
 export const addToCart = async (req, res) => {
   try {
-    const userId = req.user._id || req.user.id;
+    const userId = req.user?._id || req.user?.id;
     const { book_id, qty = 1, price } = req.body;
 
     if (!book_id) {
       return res.status(400).json({ success: false, message: 'Book ID is required' });
     }
 
-    const book = await Book.findById(book_id);
+    const isValidId = mongoose.Types.ObjectId.isValid(book_id);
+    const book = isValidId ? await Book.findById(book_id) : await Book.findOne({ _id: book_id }).catch(() => null);
     if (!book) {
       return res.status(404).json({ success: false, message: 'Book not found' });
     }

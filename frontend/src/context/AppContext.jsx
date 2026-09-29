@@ -457,7 +457,7 @@ export function AppProvider({ children }) {
         price: itemPrice,
         origPrice,
         book_type: book.book_type || 'reseller',
-        seller: book.seller_id?.firstName ? `${b.seller_id.firstName} ${b.seller_id.lastName || ''}`.trim() : 'Verified Seller',
+        seller: book.seller_id?.firstName ? `${book.seller_id.firstName} ${book.seller_id.lastName || ''}`.trim() : (book.seller || 'Verified Seller'),
         coverBg: book.color || 'bg-teal-800',
         image_front_url: book.image_front_url || '',
         qty: 1
